@@ -15,7 +15,7 @@ f_stop     = 9e6;                 % FIR filter stop frequency, [Hz]
 N = 10e3;                         % Dataset size
 P = 1;                            % Select 2 * f_1 - f_2
 M = 15;                           % Memory depth
-K = 3;                            % Nonlinearity order
+K = 6;                            % Nonlinearity order
 
 idx_train = 1:N;                  % Train idx
 % idx_test  = N + 1:2*N;          % Test idx
@@ -30,7 +30,8 @@ lpf = dsp.LowpassFilter(FilterType = 'FIR', ...
                         PassbandFrequency = f_pass, ...
                         StopbandFrequency = f_stop, ...
                         SampleRate = fs, ...
-                        PassbandRipple = 0.1);
+                        PassbandRipple = 0.1, ...
+                        StopbandAttenuation = 120);
 dt  = round(outputDelay(lpf) * fs);
 
 % Data loading
@@ -41,13 +42,56 @@ waveform_imd3   = pa_output.' .* exp(-1j * 2 * pi * (1:length(pa_output)) * df /
 waveform_imd3_f = lpf(waveform_imd3.');
 waveform_imd3_f = waveform_imd3_f(dt + 1:end);
 
-% IMD3 modeling (train)
-x1_train = waveform_1(idx_train) / max(abs(waveform_1(idx_train)));
-x2_train = waveform_2(idx_train) / max(abs(waveform_2(idx_train)));
+%%
 
+% PSD plotting
+[psd_pa_output, f]  = utils.compute_PSD(waveform_imd3_f, fs);
+
+figure
+hold on
+plot(f/1e6, pow2db(psd_pa_output/max(abs(psd_pa_output))), ...
+    Color = [0 0 0], LineWidth = 0.8, LineStyle = "-", ...
+    DisplayName = "pa output");
+
+xlim([-fs/1e6/2  fs/1e6/2]);
+xlabel("f, MHz");
+ylim([-60 0]);
+ylabel("PSD, dBW");
+
+grid on
+grid minor
+title("PSD by Welch");
+
+legend("Location", "southwest");
+fontsize(14, "points");
+
+%%
+
+scale1 = max(abs(waveform_1));
+scale2 = max(abs(waveform_2));
+x1 = waveform_1 / scale1;
+x2 = waveform_2 / scale2;
+
+x1_train = x1(idx_train);  
+x1_test = x1(idx_test);
+x2_train = x2(idx_train);  
+x2_test = x2(idx_test);
+
+y_train  = waveform_imd3_f(idx_train);
+y_test   = waveform_imd3_f(idx_test);
+y_scale  = max(abs(y_train));
+y_train_n = y_train / y_scale;
+
+% 4. Регрессор на train + нормировка колонок
 X_train = build_regressor(x1_train, x2_train, P, M, K);
+col_norms = vecnorm(X_train);
+col_norms(col_norms == 0) = 1;
+X_train_n = X_train ./ col_norms;
 
-P_lna = lsqminnorm(X_train, waveform_imd3_f(idx_train), RegularizationFactor = 0.0);
+P_n = lsqminnorm(X_train_n, y_train_n, RegularizationFactor=0);
+
+P_lna = P_n ./ col_norms(:) * y_scale;
+
 num_params = numel(P_lna);
 
 if num_params > 700
@@ -56,32 +100,32 @@ else
     disp("P_lna has complex coefficients: " + num2str(num_params, '%d'));
 end
 
-% IMD3 model test
-x1_test = waveform_1(idx_test) / max(abs(waveform_1(idx_test)));
-x2_test = waveform_2(idx_test) / max(abs(waveform_2(idx_test)));
-
 X_test = build_regressor(x1_test, x2_test, P, M, K);
-
-waveform_imd3_f_out = X_test * P_lna;
+X_test_n = X_test ./ col_norms;
+waveform_imd3_f_out = (X_test_n * P_n) * y_scale;
 
 % Final metrics
-nmse  = utils.compute_NMSE(waveform_imd3_f_out, waveform_imd3_f(idx_test));
-acepr = utils.compute_ACEPR(waveform_imd3_f_out, waveform_imd3_f(idx_test), f_pass * 2e-6, 0, f_pass * 2e-6, fs * 1e-6);
+nmse  = utils.compute_NMSE(waveform_imd3_f_out, y_test);
+acepr = utils.compute_ACEPR(waveform_imd3_f_out, y_test, f_pass * 2e-6, 0, f_pass * 2e-6, fs * 1e-6);
 
 disp("NMSE:  " + num2str(nmse,  '%.2f') + " dB");
 disp("ACEPR: " + num2str(acepr, '%.2f') + " dB");
-
+%%
 % PSD plotting
-[psd_in, f]  = utils.compute_PSD(waveform_imd3_f_out, fs);
-[psd_out, ~] = utils.compute_PSD(waveform_imd3_f(idx_test), fs);
+[psd_in, ~]  = utils.compute_PSD(waveform_imd3, fs);
+[psd_target, f]  = utils.compute_PSD(y_test, fs);
+[psd_predicted, ~] = utils.compute_PSD(waveform_imd3_f_out, fs);
 
 figure
 hold on
 plot(f/1e6, pow2db(psd_in/max(abs(psd_in))), ...
-    Color = [0 0 0], LineWidth = 0.8, LineStyle = "-", ...
+    Color = "magenta", LineStyle = "-", ...
+    DisplayName = "Output signal");
+plot(f/1e6, pow2db(psd_target/max(abs(psd_target))), ...
+    Color = [0 0 0], LineStyle = "-", ...
     DisplayName = "Model (predicted IMD3)");
-plot(f/1e6, pow2db(psd_out/max(abs(psd_out))), ...
-    Color = [1 0 0], LineWidth = 0.8, LineStyle = "-", ...
+plot(f/1e6, pow2db(psd_predicted/max(abs(psd_predicted))), ...
+    Color = [1 0 0], LineStyle = "-", ...
     DisplayName = "Measured IMD3");
 
 xlim([-fs/1e6/2  fs/1e6/2]);
