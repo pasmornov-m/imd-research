@@ -15,7 +15,7 @@ f_stop     = 9e6;                 % FIR filter stop frequency, [Hz]
 N = 10e3;                         % Dataset size
 P = 1;                            % Select 2 * f_1 - f_2
 M = 15;                           % Memory depth
-K = 6;                            % Nonlinearity order
+K = 7;                            % Nonlinearity order
 
 idx_train = 1:N;                  % Train idx
 % idx_test  = N + 1:2*N;          % Test idx
@@ -31,7 +31,7 @@ lpf = dsp.LowpassFilter(FilterType = 'FIR', ...
                         StopbandFrequency = f_stop, ...
                         SampleRate = fs, ...
                         PassbandRipple = 0.1, ...
-                        StopbandAttenuation = 120);
+                        StopbandAttenuation = 80);
 dt  = round(outputDelay(lpf) * fs);
 
 % Data loading
@@ -45,25 +45,25 @@ waveform_imd3_f = waveform_imd3_f(dt + 1:end);
 %%
 
 % PSD plotting
-[psd_pa_output, f]  = utils.compute_PSD(waveform_imd3_f, fs);
-
-figure
-hold on
-plot(f/1e6, pow2db(psd_pa_output/max(abs(psd_pa_output))), ...
-    Color = [0 0 0], LineWidth = 0.8, LineStyle = "-", ...
-    DisplayName = "pa output");
-
-xlim([-fs/1e6/2  fs/1e6/2]);
-xlabel("f, MHz");
-ylim([-60 0]);
-ylabel("PSD, dBW");
-
-grid on
-grid minor
-title("PSD by Welch");
-
-legend("Location", "southwest");
-fontsize(14, "points");
+% [psd_pa_output, f]  = utils.compute_PSD(waveform_imd3_f, fs);
+%
+% figure
+% hold on
+% plot(f/1e6, pow2db(psd_pa_output/max(abs(psd_pa_output))), ...
+%     Color = [0 0 0], LineWidth = 0.8, LineStyle = "-", ...
+%     DisplayName = "pa output");
+%
+% xlim([-fs/1e6/2  fs/1e6/2]);
+% xlabel("f, MHz");
+% ylim([-60 0]);
+% ylabel("PSD, dBW");
+%
+% grid on
+% grid minor
+% title("PSD by Welch");
+%
+% legend("Location", "southwest");
+% fontsize(14, "points");
 
 %%
 
@@ -72,9 +72,9 @@ scale2 = max(abs(waveform_2));
 x1 = waveform_1 / scale1;
 x2 = waveform_2 / scale2;
 
-x1_train = x1(idx_train);  
+x1_train = x1(idx_train);
 x1_test = x1(idx_test);
-x2_train = x2(idx_train);  
+x2_train = x2(idx_train);
 x2_test = x2(idx_test);
 
 y_train  = waveform_imd3_f(idx_train);
@@ -82,7 +82,6 @@ y_test   = waveform_imd3_f(idx_test);
 y_scale  = max(abs(y_train));
 y_train_n = y_train / y_scale;
 
-% 4. Регрессор на train + нормировка колонок
 X_train = build_regressor(x1_train, x2_train, P, M, K);
 col_norms = vecnorm(X_train);
 col_norms(col_norms == 0) = 1;
@@ -92,7 +91,7 @@ P_n = lsqminnorm(X_train_n, y_train_n, RegularizationFactor=0);
 
 P_lna = P_n ./ col_norms(:) * y_scale;
 
-num_params = numel(P_lna);
+num_params = size(X_train, 2);
 
 if num_params > 700
     error("P_lna has too many complex coefficients: %d (max 700)", num_params);
@@ -141,51 +140,72 @@ legend("Location", "southwest");
 fontsize(14, "points");
 
 
-function X = build_regressor(x1, x2, P, M, K)
-% BUILD_REGRESSOR  Build the generalized Volterra regressor matrix.
+function X = build_regressor( ...
+    x1, x2, P, M, K)
+% BUILD_REGRESSOR
 %
-%   X = build_regressor(x1, x2, P, M, K) returns a matrix of size
-%   [numel(x1) x (P*M*K*K)] whose columns are basis functions evaluated
-%   for every admissible combination of (p, m, k, r).
+% Implements:
 %
-%   x1, x2 : input waveforms (column vectors)
-%   P      : intermodulation order selector (p = P)
-%   M      : memory depth
-%   K      : nonlinearity order
+% phi(p,m,k,r,n) =
+%   x1(n-m)^(p+1) * conj(x2(n-m))^p *
+%   |x1(n-m)|^(2*(k-r)) *
+%   |x2(n-m)|^(2*r)
+%
+% P        : maximum power, p = 1:P
+% M        : maximum memory delay, m = 0:M
+% K        : maximum nonlinearity parameter
+%
+% X        : regression matrix
 
+    x1 = x1(:);
+    x2 = x2(:);
+
+    m_values = 0:M;
+    p_values = 1:P;
     L = numel(x1);
 
-    X_tensor = zeros(L, P, M, K, K);
-    X_n      = numel(X_tensor);
-    X_d      = size(X_tensor);
+    assert(numel(x2) == L, 'x1 and x2 must have equal lengths.');
+    assert(all(p_values >= 0 & p_values <= K + 1), 'Each p must satisfy 1 <= p <= K+1.');
+    assert(M < L, 'Memory depth must be smaller than signal length.');
 
-    X_vec = zeros(X_n, 1);
+    num_coeffs = 0;
 
-    parfor n = 1:X_n
-        [n_idx, p, m, k, r] = ind2sub(X_d, n);
+    for p = p_values
+        q = K - p + 1;
 
-        % Causality: n - m + 1 >= 1
-        if (n_idx >= m) && (k <= K - p + 1) && (r <= k)
-            X_vec(n) = basis_f(n_idx, p, m, k, r, x1, x2);
-        end
+        % Number of (k,r) combinations:
+        num_kr = (q + 1) * (q + 2) / 2;
+
+        num_coeffs = num_coeffs + numel(m_values) * num_kr;
     end
 
-    X = reshape(X_vec, L, []);
-end
+    X = complex(zeros(L, num_coeffs));
 
-function y = basis_f(n, p, m, k, r, x1, x2)
-% BASIS_F  Single generalized Volterra basis function for IMD product.
-%
-%   y = basis_f(n, p, m, k, r, x1, x2) evaluates the basis function
-%   at sample index n for the intermodulation product of order (p+1, p)
-%   with memory delay m and nonlinearity indices k, r.
-%
-%   Note: the factor conj(x2)^p is kept for generality. For P = 1 it
-%   reduces to conj(x2), which matches the simplified form.
+    col = 0;
 
-    a = x1(n - m + 1);
-    b = x2(n - m + 1);
+    for p = p_values
 
-    y = a^(p + 1) * conj(b)^p * ...
-        abs(a)^(2 * (k - r)) * abs(b)^(2 * (r - 1));
+        for m = m_values
+
+            rows = (m + 1):L;
+
+            a = x1(rows - m);
+            b = x2(rows - m);
+
+            for k = 0:(K - p + 1)
+                for r = 0:k
+                    col = col + 1;
+
+                    phi = ...
+                        a.^(p + 1) .* ...
+                        conj(b).^p .* ...
+                        abs(a).^(2 * (k - r)) .* ...
+                        abs(b).^(2 * r);
+
+                    X(rows, col) = phi;
+
+                end
+            end
+        end
+    end
 end
