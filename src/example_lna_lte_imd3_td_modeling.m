@@ -6,22 +6,35 @@ close all
 fs         = 245.76e6;            % Sample rate, [Hz]
 f_1        = 5e6;                 % Bandwidth of the 1st signal, [Hz]
 f_2        = 5e6;                 % Bandwidth of the 2nd signal, [Hz]
+
 f_1_offset = 20e6;                % Carrier frequency of the 1st signal, [Hz]
 f_2_offset = 40e6;                % Carrier frequency of the 2nd signal, [Hz]
+filename = "lna_lte_data_20_40";  % Dataset filename
+
+% f_1_offset = 5e6;                % Carrier frequency of the 1st signal, [Hz]
+% f_2_offset = 20e6;                % Carrier frequency of the 2nd signal, [Hz]
+% filename = "lna_lte_data_5_20";  % Dataset filename
+
 f_pass     = 7.5e6;               % FIR filter pass frequency, [Hz]
 f_stop     = 9e6;                 % FIR filter stop frequency, [Hz]
 
+max_params = 1000;
+
 % LNA IMD model hyperparameters
 N = 10e3;                         % Dataset size
-P = 1;                            % Select 2 * f_1 - f_2
-M = 15;                           % Memory depth
+P = 2;                            % Select 2 * f_1 - f_2
+M = 12;                           % Memory depth
 K = 7;                            % Nonlinearity order
+
+S  = 3;
+L1 = 2;
+L2 = 2;
+Q1 = 4;
+Q2 = 4;
 
 idx_train = 1:N;                  % Train idx
 % idx_test  = N + 1:2*N;          % Test idx
 idx_test  = idx_train;            % Test idx
-
-filename = "lna_lte_data_20_40";  % Dataset filename
 
 df = 2 * f_1_offset - f_2_offset;
 
@@ -42,16 +55,16 @@ waveform_imd3   = pa_output.' .* exp(-1j * 2 * pi * (1:length(pa_output)) * df /
 waveform_imd3_f = lpf(waveform_imd3.');
 waveform_imd3_f = waveform_imd3_f(dt + 1:end);
 
+
 %%
 
-% PSD plotting
-% [psd_pa_output, f]  = utils.compute_PSD(waveform_imd3_f, fs);
+% [psd_in, f]  = utils.compute_PSD(waveform_imd3, fs);
 %
 % figure
 % hold on
-% plot(f/1e6, pow2db(psd_pa_output/max(abs(psd_pa_output))), ...
-%     Color = [0 0 0], LineWidth = 0.8, LineStyle = "-", ...
-%     DisplayName = "pa output");
+% plot(f/1e6, pow2db(psd_in/max(abs(psd_in))), ...
+%     Color = "magenta", LineStyle = "-", ...
+%     DisplayName = "Measured IMD3");
 %
 % xlim([-fs/1e6/2  fs/1e6/2]);
 % xlabel("f, MHz");
@@ -83,49 +96,67 @@ y_scale  = max(abs(y_train));
 y_train_n = y_train / y_scale;
 
 X_train = build_regressor(x1_train, x2_train, P, M, K);
-col_norms = vecnorm(X_train);
-col_norms(col_norms == 0) = 1;
-X_train_n = X_train ./ col_norms;
+X_train_cheb = build_dualband_cheb_gmp(x1_train, x2_train, S, L1, L2, Q1, Q2);
 
-P_n = lsqminnorm(X_train_n, y_train_n, RegularizationFactor=0);
+disp("Base regressor")
+check_num_params(X_train, max_params);
+disp("Chebyshev regressor")
+check_num_params(X_train_cheb, max_params);
+
+col_norms = vecnorm(X_train);
+col_norms_cheb = vecnorm(X_train_cheb);
+col_norms(col_norms == 0) = 1;
+col_norms_cheb(col_norms_cheb == 0) = 1;
+X_train_n = X_train ./ col_norms;
+X_train_n_cheb = X_train_cheb ./ col_norms_cheb;
+
+P_n = lsqminnorm(X_train_n, y_train_n, RegularizationFactor=0.0);
+P_n_cheb = lsqminnorm(X_train_n_cheb, y_train_n, RegularizationFactor=0.0);
 
 P_lna = P_n ./ col_norms(:) * y_scale;
-
-num_params = size(X_train, 2);
-
-if num_params > 700
-    error("P_lna has too many complex coefficients: %d (max 700)", num_params);
-else
-    disp("P_lna has complex coefficients: " + num2str(num_params, '%d'));
-end
+P_lna_cheb = P_n_cheb ./ col_norms_cheb(:) * y_scale;
 
 X_test = build_regressor(x1_test, x2_test, P, M, K);
+X_test_cheb = build_dualband_cheb_gmp(x1_test, x2_test, S, L1, L2, Q1, Q2);
 X_test_n = X_test ./ col_norms;
+X_test_n_cheb = X_test_cheb ./ col_norms_cheb;
 waveform_imd3_f_out = (X_test_n * P_n) * y_scale;
+waveform_imd3_f_out_cheb = (X_test_n_cheb * P_n_cheb) * y_scale;
 
 % Final metrics
 nmse  = utils.compute_NMSE(waveform_imd3_f_out, y_test);
 acepr = utils.compute_ACEPR(waveform_imd3_f_out, y_test, f_pass * 2e-6, 0, f_pass * 2e-6, fs * 1e-6);
-
+disp("Base regressor")
 disp("NMSE:  " + num2str(nmse,  '%.2f') + " dB");
 disp("ACEPR: " + num2str(acepr, '%.2f') + " dB");
+
+nmse_cheb  = utils.compute_NMSE(waveform_imd3_f_out_cheb, y_test);
+acepr_cheb = utils.compute_ACEPR(waveform_imd3_f_out_cheb, y_test, f_pass * 2e-6, 0, f_pass * 2e-6, fs * 1e-6);
+disp("Chebyshev regressor")
+disp("NMSE:  " + num2str(nmse_cheb,  '%.2f') + " dB");
+disp("ACEPR: " + num2str(acepr_cheb, '%.2f') + " dB");
 %%
 % PSD plotting
 [psd_in, ~]  = utils.compute_PSD(waveform_imd3, fs);
 [psd_target, f]  = utils.compute_PSD(y_test, fs);
 [psd_predicted, ~] = utils.compute_PSD(waveform_imd3_f_out, fs);
+[psd_predicted_cheb, ~] = utils.compute_PSD(waveform_imd3_f_out_cheb, fs);
+
 
 figure
 hold on
 plot(f/1e6, pow2db(psd_in/max(abs(psd_in))), ...
     Color = "magenta", LineStyle = "-", ...
-    DisplayName = "Output signal");
-plot(f/1e6, pow2db(psd_target/max(abs(psd_target))), ...
-    Color = [0 0 0], LineStyle = "-", ...
-    DisplayName = "Model (predicted IMD3)");
-plot(f/1e6, pow2db(psd_predicted/max(abs(psd_predicted))), ...
-    Color = [1 0 0], LineStyle = "-", ...
     DisplayName = "Measured IMD3");
+plot(f/1e6, pow2db(psd_predicted/max(abs(psd_predicted))), ...
+    Color = "blue", LineStyle = "-", ...
+    DisplayName = "Base Model (predicted IMD3)");
+plot(f/1e6, pow2db(psd_predicted_cheb/max(abs(psd_predicted_cheb))), ...
+    Color = "green", LineStyle = "-", ...
+    DisplayName = "Chebyshev Model (predicted IMD3)");
+plot(f/1e6, pow2db(psd_target/max(abs(psd_target))), ...
+    Color = "red", LineStyle = "-", ...
+    DisplayName = "Filtered signal");
 
 xlim([-fs/1e6/2  fs/1e6/2]);
 xlabel("f, MHz");
@@ -139,9 +170,21 @@ title("PSD by Welch");
 legend("Location", "southwest");
 fontsize(14, "points");
 
+%%
+function e = check_num_params(x, max_params)
+    e = 0;
 
-function X = build_regressor( ...
-    x1, x2, P, M, K)
+    num_params = size(x, 2);
+    if num_params > max_params
+        error("P_lna has too many complex coefficients: %d (max %d)", num_params, max_params);
+    else
+        disp("P_lna has complex coefficients: " + num2str(num_params, '%d'));
+    end
+
+end
+
+%%
+function X = build_regressor(x1, x2, P, M, K)
 % BUILD_REGRESSOR
 %
 % Implements:
@@ -208,4 +251,140 @@ function X = build_regressor( ...
             end
         end
     end
+end
+
+
+
+function X = build_dualband_cheb_gmp(x1, x2, S, L1, L2, Q1, Q2)
+
+    x1 = x1(:);
+    x2 = x2(:);
+
+    N = numel(x1);
+
+    assert(numel(x2) == N, 'x1 and x2 must have equal lengths.');
+
+    assert(S < N && L1 < N && L2 < N, 'Memory depths must be smaller than signal length.');
+
+    % Normalized power mapped to [-1, 1].
+    % Assumes max(abs(x1)) and max(abs(x2)) <= 1.
+    z1 = 2 * abs(x1).^2 - 1;
+    z2 = 2 * abs(x2).^2 - 1;
+
+    % Precompute Chebyshev polynomials.
+    T1 = chebyshev_matrix(z1, Q1);
+    T2 = chebyshev_matrix(z2, Q2);
+
+    % Number of coefficients for one complex-signal delay.
+    num_per_s = 1 + Q1 * (L1 + 1) + Q2 * (L2 + 1) + Q1 * Q2 * (L1 + 1) * (L2 + 1);
+
+    num_coeffs = (S + 1) * num_per_s;
+
+    X = complex(zeros(N, num_coeffs));
+
+    % Columns in X:
+    % [s, l1, l2, i, j]
+
+    col = 0;
+
+    for s = 0:S
+
+        % Basic phase-aligned term: T0(z1) * T0(z2)
+
+        rows = (s + 1):N;
+
+        a = x1(rows - s);
+        b = x2(rows - s);
+
+        col = col + 1;
+
+        X(rows, col) = a.^2 .* conj(b);
+
+        % First-band envelope terms: i > 0, j = 0
+
+        for i = 1:Q1
+            for l1 = 0:L1
+
+                rows = (max(s, l1) + 1):N;
+
+                a = x1(rows - s);
+                b = x2(rows - s);
+
+                envelope = T1(rows - l1, i + 1);
+
+                col = col + 1;
+
+                X(rows, col) = a.^2 .* conj(b) .* envelope;
+
+            end
+        end
+
+        % Second-band envelope terms: i = 0, j > 0
+
+        for j = 1:Q2
+            for l2 = 0:L2
+
+                rows = (max(s, l2) + 1):N;
+
+                a = x1(rows - s);
+                b = x2(rows - s);
+
+                envelope = T2(rows - l2, j + 1);
+
+                col = col + 1;
+
+                X(rows, col) = a.^2 .* conj(b) .* envelope;
+
+            end
+        end
+
+        % Cross-band envelope terms: i > 0, j > 0
+
+        for i = 1:Q1
+            for j = 1:Q2
+
+                for l1 = 0:L1
+                    for l2 = 0:L2
+
+                        max_delay = max([s, l1, l2]);
+
+                        rows = (max_delay + 1):N;
+
+                        a = x1(rows - s);
+                        b = x2(rows - s);
+
+                        env1 = T1(rows - l1, i + 1);
+                        env2 = T2(rows - l2, j + 1);
+
+                        col = col + 1;
+
+                        X(rows, col) = a.^2 .* conj(b) .* env1 .* env2;
+
+                    end
+                end
+            end
+        end
+    end
+
+    assert(col == num_coeffs, 'Unexpected number of generated coefficients.');
+
+end
+
+
+function T = chebyshev_matrix(z, Q)
+
+    N = numel(z);
+
+    T = zeros(N, Q + 1);
+
+    T(:, 1) = 1;
+
+    if Q >= 1
+        T(:, 2) = z;
+    end
+
+    for q = 2:Q
+        T(:, q + 1) = 2 * z .* T(:, q) - T(:, q - 1);
+    end
+
 end
