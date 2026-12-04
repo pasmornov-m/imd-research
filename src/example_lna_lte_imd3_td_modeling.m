@@ -176,9 +176,9 @@ function e = check_num_params(x, max_params)
 
     num_params = size(x, 2);
     if num_params > max_params
-        error("P_lna has too many complex coefficients: %d (max %d)", num_params, max_params);
+        error("Model has too many complex coefficients: %d (max %d)", num_params, max_params);
     else
-        disp("P_lna has complex coefficients: " + num2str(num_params, '%d'));
+        disp("Model has complex coefficients: " + num2str(num_params, '%d'));
     end
 
 end
