@@ -104,6 +104,7 @@ disp("Chebyshev regressor")
 check_num_params(X_train_cheb, max_params);
 
 col_norms = vecnorm(X_train);
+% col_norms = sqrt(mean(abs(X_train).^2, 1));
 col_norms_cheb = vecnorm(X_train_cheb);
 col_norms(col_norms == 0) = 1;
 col_norms_cheb(col_norms_cheb == 0) = 1;
@@ -112,6 +113,11 @@ X_train_n_cheb = X_train_cheb ./ col_norms_cheb;
 
 P_n = lsqminnorm(X_train_n, y_train_n, RegularizationFactor=0.0);
 P_n_cheb = lsqminnorm(X_train_n_cheb, y_train_n, RegularizationFactor=0.0);
+
+block_size = 512;
+mu = 10;
+% [P_n, loss_base] = block_lms(X_train_n, y_train_n, block_size, mu);
+% [P_n_cheb, loss_cheb] = block_lms(X_train_n_cheb, y_train_n, block_size, mu);
 
 P_lna = P_n ./ col_norms(:) * y_scale;
 P_lna_cheb = P_n_cheb ./ col_norms_cheb(:) * y_scale;
@@ -387,4 +393,43 @@ function T = chebyshev_matrix(z, Q)
         T(:, q + 1) = 2 * z .* T(:, q) - T(:, q - 1);
     end
 
+end
+
+%%
+
+
+function [w, loss_history] = block_lms(Phi, d, block_size, mu)
+
+    % Initial coefficients
+    [N, K] = size(Phi);
+    w = zeros(K, 1);
+
+    % Number of complete blocks
+    num_blocks = floor(N / block_size);
+
+    loss_history = zeros(num_blocks, 1);
+
+    for b = 1:num_blocks
+
+        % Current block
+        idx = (b-1)*block_size + (1:block_size);
+
+        Phi_b = Phi(idx, :);
+        d_b = d(idx);
+
+        % Prediction
+        y_hat = Phi_b * w;
+
+        % Error
+        e = d_b - y_hat;
+
+        % Block loss
+        loss_history(b) = mean(abs(e).^2);
+
+        % BLMS coefficient update
+        gradient = Phi_b' * e / block_size;
+
+        w = w + mu * gradient;
+
+    end
 end
