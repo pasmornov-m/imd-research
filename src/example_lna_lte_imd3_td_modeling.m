@@ -2,28 +2,74 @@ clear all
 clearvars
 close all
 
-% Options
-fs         = 245.76e6;            % Sample rate, [Hz]
-f_1        = 5e6;                 % Bandwidth of the 1st signal, [Hz]
-f_2        = 5e6;                 % Bandwidth of the 2nd signal, [Hz]
-
-f_1_offset = 20e6;                % Carrier frequency of the 1st signal, [Hz]
-f_2_offset = 40e6;                % Carrier frequency of the 2nd signal, [Hz]
-filename = "lna_lte_data_20_40";  % Dataset filename
-
-% f_1_offset = 5e6;                % Carrier frequency of the 1st signal, [Hz]
-% f_2_offset = 20e6;                % Carrier frequency of the 2nd signal, [Hz]
+% filename = "lna_lte_data_20_40";  % Dataset filename
 % filename = "lna_lte_data_5_20";  % Dataset filename
+% filename = "lna_lte_data_10_80_2level_m8";  % Dataset filename
+filename = "lna_lte_data_12_77_2level_m8";
+% filename = "lna_lte_data_17_72_2level_m8";
 
-f_pass     = 7.5e6;               % FIR filter pass frequency, [Hz]
-f_stop     = 9e6;                 % FIR filter stop frequency, [Hz]
+
+% Data loading
+load("../data/" + filename + ".mat", "options", "pa_output", "waveform_1", "waveform_2");
+
+
+switch filename
+    case "lna_lte_data_20_40"
+        f_1        = 5e6;                 % Bandwidth of the 1st signal, [Hz]
+        f_2        = 5e6;                 % Bandwidth of the 2nd signal, [Hz]
+        fs         = 245.76e6;            % Sample rate, [Hz]
+        f_1_offset = 20e6;                % Carrier frequency of the 1st signal, [Hz]
+        f_2_offset = 40e6;                % Carrier frequency of the 2nd signal, [Hz]
+        f_pass     = 7.5e6;               % FIR filter pass frequency, [Hz]
+        f_stop     = 9e6;                 % FIR filter stop frequency, [Hz]
+    case "lna_lte_data_5_20"
+        f_1        = 5e6;                 % Bandwidth of the 1st signal, [Hz]
+        f_2        = 5e6;                 % Bandwidth of the 2nd signal, [Hz]
+        fs         = 245.76e6;            % Sample rate, [Hz]
+        f_1_offset = 5e6;                % Carrier frequency of the 1st signal, [Hz]
+        f_2_offset = 20e6;                % Carrier frequency of the 2nd signal, [Hz]
+        f_pass     = 7.5e6;               % FIR filter pass frequency, [Hz]
+        f_stop     = 9e6;                 % FIR filter stop frequency, [Hz]
+    case "lna_lte_data_10_80_2level_m8"
+        f_1        = 5e6;                 % Bandwidth of the 1st signal, [Hz]
+        f_2        = 5e6;                 % Bandwidth of the 2nd signal, [Hz]
+        fs         = 184.32e6;
+        f_1_offset = 10e6;                % Carrier frequency of the 1st signal, [Hz]
+        f_2_offset = 80e6;                % Carrier frequency of the 2nd signal, [Hz]
+        f_pass     = 7.5e6;               % FIR filter pass frequency, [Hz]
+        f_stop     = 9e6;                 % FIR filter stop frequency, [Hz]
+    case "lna_lte_data_12_77_2level_m8"
+        f_1        = 10e6;                 % Bandwidth of the 1st signal, [Hz]
+        f_2        = 10e6;                 % Bandwidth of the 2nd signal, [Hz]
+        fs         = 184.32e6;
+        f_1_offset = 12.5e6;                % Carrier frequency of the 1st signal, [Hz]
+        f_2_offset = 77.5e6;                % Carrier frequency of the 2nd signal, [Hz]
+        f_pass     = 15e6;                  % FIR filter pass frequency, [Hz]
+        f_stop     = 18e6;                 % FIR filter stop frequency, [Hz]
+    case "lna_lte_data_17_72_2level_m8"
+        f_1        = 20e6;                 % Bandwidth of the 1st signal, [Hz]
+        f_2        = 20e6;                 % Bandwidth of the 2nd signal, [Hz]
+        fs         = 184.32e6;
+        f_1_offset = 17.5e6;                % Carrier frequency of the 1st signal, [Hz]
+        f_2_offset = 72.5e6;                % Carrier frequency of the 2nd signal, [Hz]
+        f_pass     = 25e6;                  % FIR filter pass frequency, [Hz]
+        f_stop     = 30e6;                 % FIR filter stop frequency, [Hz]
+    otherwise
+        error("Unknown filename");
+end
+
+if ismember(filename, ["lna_lte_data_10_80_2level_m8", "lna_lte_data_12_77_2level_m8", "lna_lte_data_17_72_2level_m8"]) 
+    pa_output = resample(pa_output, 1, 2);
+end
+
+%%
 
 max_params = 1000;
 
 % LNA IMD model hyperparameters
 N = 10e3;                         % Dataset size
 P = 2;                            % Select 2 * f_1 - f_2
-M = 12;                           % Memory depth
+M = 10;                           % Memory depth
 K = 7;                            % Nonlinearity order
 
 S  = 3;
@@ -47,9 +93,6 @@ lpf = dsp.LowpassFilter(FilterType = 'FIR', ...
                         StopbandAttenuation = 80);
 dt  = round(outputDelay(lpf) * fs);
 
-% Data loading
-load("../data/" + filename + ".mat", 'pa_input', 'pa_output', 'waveform_1', 'waveform_2');
-
 % Shifting and filtering
 waveform_imd3   = pa_output.' .* exp(-1j * 2 * pi * (1:length(pa_output)) * df / fs);
 waveform_imd3_f = lpf(waveform_imd3.');
@@ -58,23 +101,27 @@ waveform_imd3_f = waveform_imd3_f(dt + 1:end);
 
 %%
 
-% [psd_in, f]  = utils.compute_PSD(waveform_imd3, fs);
-%
+% [psd_in, f]  = utils.compute_PSD(pa_output, fs);
+% [psd_target, f]  = utils.compute_PSD(waveform_imd3_f, fs);
+% 
 % figure
 % hold on
 % plot(f/1e6, pow2db(psd_in/max(abs(psd_in))), ...
 %     Color = "magenta", LineStyle = "-", ...
 %     DisplayName = "Measured IMD3");
-%
+% plot(f/1e6, pow2db(psd_target/max(abs(psd_target))), ...
+%     Color = "red", LineStyle = "-", ...
+%     DisplayName = "Filtered signal");
+% 
 % xlim([-fs/1e6/2  fs/1e6/2]);
 % xlabel("f, MHz");
 % ylim([-60 0]);
 % ylabel("PSD, dBW");
-%
+% 
 % grid on
 % grid minor
 % title("PSD by Welch");
-%
+% 
 % legend("Location", "southwest");
 % fontsize(14, "points");
 
@@ -97,6 +144,9 @@ y_train_n = y_train / y_scale;
 
 X_train = build_regressor(x1_train, x2_train, P, M, K);
 X_train_cheb = build_dualband_cheb_gmp(x1_train, x2_train, S, L1, L2, Q1, Q2);
+X_test = build_regressor(x1_test, x2_test, P, M, K);
+X_test_cheb = build_dualband_cheb_gmp(x1_test, x2_test, S, L1, L2, Q1, Q2);
+
 
 disp("Base regressor")
 check_num_params(X_train, max_params);
@@ -104,30 +154,53 @@ disp("Chebyshev regressor")
 check_num_params(X_train_cheb, max_params);
 
 col_norms = vecnorm(X_train);
-% col_norms = sqrt(mean(abs(X_train).^2, 1));
 col_norms_cheb = vecnorm(X_train_cheb);
 col_norms(col_norms == 0) = 1;
 col_norms_cheb(col_norms_cheb == 0) = 1;
 X_train_n = X_train ./ col_norms;
 X_train_n_cheb = X_train_cheb ./ col_norms_cheb;
+X_test_n = X_test ./ col_norms;
+X_test_n_cheb = X_test_cheb ./ col_norms_cheb;
+
+
+lambda_rel = 1e-10;
+
+T = make_whitening_transform(X_train_n, lambda_rel);
+Z_train = X_train_n * T;
+Z_test = X_test_n * T;
+
+T_cheb = make_whitening_transform(X_train_n_cheb, lambda_rel);
+Z_train_cheb = X_train_n_cheb * T_cheb;
+Z_test_cheb = X_test_n_cheb * T_cheb;
+
 
 P_n = lsqminnorm(X_train_n, y_train_n, RegularizationFactor=0.0);
 P_n_cheb = lsqminnorm(X_train_n_cheb, y_train_n, RegularizationFactor=0.0);
 
+% theta = lsqminnorm(Z_train, y_train_n, RegularizationFactor=0.0);
+% theta_cheb = lsqminnorm(Z_train_cheb, y_train_n, RegularizationFactor=0.0);
+
 block_size = 512;
-mu = 10;
-% [P_n, loss_base] = block_lms(X_train_n, y_train_n, block_size, mu);
-% [P_n_cheb, loss_cheb] = block_lms(X_train_n_cheb, y_train_n, block_size, mu);
+mu = 1e-2;
+num_epochs = 50;
+% [P_n, loss_base] = block_lms(X_train_n, y_train_n, block_size, mu, num_epochs);
+% [P_n_cheb, loss_cheb] = block_lms(X_train_n_cheb, y_train_n, block_size, mu, num_epochs);
+
+% [theta, loss_base] = block_lms(Z_train, y_train_n, block_size, mu, num_epochs);
+% [theta_cheb, loss_cheb] = block_lms(Z_train_cheb, y_train_n, block_size, mu, num_epochs);
+% 
+% P_n = T * theta;
+% P_n_cheb = T_cheb * theta_cheb;
 
 P_lna = P_n ./ col_norms(:) * y_scale;
 P_lna_cheb = P_n_cheb ./ col_norms_cheb(:) * y_scale;
 
-X_test = build_regressor(x1_test, x2_test, P, M, K);
-X_test_cheb = build_dualband_cheb_gmp(x1_test, x2_test, S, L1, L2, Q1, Q2);
-X_test_n = X_test ./ col_norms;
-X_test_n_cheb = X_test_cheb ./ col_norms_cheb;
+
 waveform_imd3_f_out = (X_test_n * P_n) * y_scale;
 waveform_imd3_f_out_cheb = (X_test_n_cheb * P_n_cheb) * y_scale;
+
+% waveform_imd3_f_out = (Z_test * theta) * y_scale;
+% waveform_imd3_f_out_cheb = (Z_test_cheb * theta_cheb) * y_scale;
 
 % Final metrics
 nmse  = utils.compute_NMSE(waveform_imd3_f_out, y_test);
@@ -171,7 +244,7 @@ ylabel("PSD, dBW");
 
 grid on
 grid minor
-title("PSD by Welch");
+title("PSD", filename, 'Interpreter', 'none');
 
 legend("Location", "southwest");
 fontsize(14, "points");
@@ -398,38 +471,157 @@ end
 %%
 
 
-function [w, loss_history] = block_lms(Phi, d, block_size, mu)
+function [w, history] = block_lms( ...
+    Phi, d, block_size, mu0, num_epochs, shuffle, decay)
 
-    % Initial coefficients
+    if nargin < 5
+        num_epochs = 1;
+    end
+
+    if nargin < 6
+        shuffle = true;
+    end
+
+    if nargin < 7
+        decay = 0.02;
+    end
+
     [N, K] = size(Phi);
+
     w = zeros(K, 1);
 
-    % Number of complete blocks
-    num_blocks = floor(N / block_size);
+    num_blocks = ceil(N / block_size);
 
-    loss_history = zeros(num_blocks, 1);
+    history.mse = zeros(num_epochs, 1);
+    history.gradient_norm = zeros(num_epochs, 1);
+    history.mu = zeros(num_epochs, 1);
 
-    for b = 1:num_blocks
+    for epoch = 1:num_epochs
 
-        % Current block
-        idx = (b-1)*block_size + (1:block_size);
+        % Decreasing learning rate
+        mu = mu0 / (1 + decay * (epoch - 1));
 
-        Phi_b = Phi(idx, :);
-        d_b = d(idx);
+        history.mu(epoch) = mu;
 
-        % Prediction
-        y_hat = Phi_b * w;
+        % Shuffle rows, preserving Phi-d correspondence
+        if shuffle
+            order = randperm(N);
+        else
+            order = 1:N;
+        end
 
-        % Error
-        e = d_b - y_hat;
+        for b = 1:num_blocks
 
-        % Block loss
-        loss_history(b) = mean(abs(e).^2);
+            first_idx = (b - 1) * block_size + 1;
+            last_idx = min(b * block_size, N);
 
-        % BLMS coefficient update
-        gradient = Phi_b' * e / block_size;
+            idx = order(first_idx:last_idx);
 
-        w = w + mu * gradient;
+            Phi_b = Phi(idx, :);
+            d_b = d(idx);
+
+            B = numel(idx);
+
+            e = d_b - Phi_b * w;
+
+            gradient = (Phi_b' * e) / B;
+
+            w = w + mu * gradient;
+
+        end
+
+        % Full training-set MSE after each epoch
+        e_full = d - Phi * w;
+
+        history.mse(epoch) = mean(abs(e_full).^2);
+
+        % Gradient norm of the full objective
+        history.gradient_norm(epoch) = ...
+            norm(Phi' * e_full / N);
 
     end
 end
+
+%%
+
+function T = make_whitening_transform(X, lambda_rel)
+
+    if nargin < 2
+        lambda_rel = 1e-3;
+    end
+
+    [N, ~] = size(X);
+
+    % Empirical covariance matrix
+    R = (X' * X) / N;
+
+    % Numerical Hermitian symmetry
+    R = (R + R') / 2;
+
+    % Eigendecomposition
+    [V, D] = eig(R);
+
+    eigenvalues = real(diag(D));
+
+    % Sort eigenvalues in descending order
+    [eigenvalues, idx] = sort(eigenvalues, 'descend');
+    V = V(:, idx);
+
+    eigenvalues = max(eigenvalues, 0);
+
+    % Regularization
+    lambda = lambda_rel * max(eigenvalues);
+
+    % Whitening transform
+    T = V * diag(1 ./ sqrt(eigenvalues + lambda)) * V';
+
+end
+
+%%
+
+% mu_values = [0.1, 0.5, 1.0, 1.5, 1.9];
+% 
+% num_epochs = 1000;
+% 
+% figure;
+% hold on;
+% 
+% for mu = mu_values
+% 
+%     [theta, loss] = batch_gradient_descent( ...
+%         Z_train, y_train_n, mu, num_epochs);
+% 
+%     semilogy(loss, 'DisplayName', ...
+%         sprintf('\\mu = %.1f', mu));
+% 
+% end
+% 
+% yline(mse_ls, '--k', 'LS MSE');
+% 
+% grid on;
+% xlabel('Epoch');
+% ylabel('MSE');
+% title('Batch GD: learning rate comparison');
+% legend;
+% 
+% function [w, loss_history] = batch_gradient_descent(Phi, d, mu, num_epochs)
+% 
+%     [N, K] = size(Phi);
+% 
+%     w = zeros(K, 1);
+%     loss_history = zeros(num_epochs, 1);
+% 
+%     for epoch = 1:num_epochs
+% 
+%         e = d - Phi * w;
+% 
+%         gradient = (Phi' * e) / N;
+% 
+%         w = w + mu * gradient;
+% 
+%         % Full-dataset loss after the update
+%         e = d - Phi * w;
+%         loss_history(epoch) = mean(abs(e).^2);
+% 
+%     end
+% end
