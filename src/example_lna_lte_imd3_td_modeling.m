@@ -8,6 +8,11 @@ close all
 filename = "lna_lte_data_12_77_2level_m8";
 % filename = "lna_lte_data_17_72_2level_m8";
 
+% parameters estimation algorithm
+
+algorithm_name = "ls";
+% algorithm_name = "lms";
+% algorithm_name = "blocklms";
 
 % Data loading
 load("../data/" + filename + ".mat", "options", "pa_output", "waveform_1", "waveform_2");
@@ -38,6 +43,7 @@ switch filename
         f_2_offset = 80e6;                % Carrier frequency of the 2nd signal, [Hz]
         f_pass     = 7.5e6;               % FIR filter pass frequency, [Hz]
         f_stop     = 9e6;                 % FIR filter stop frequency, [Hz]
+        pa_output = resample(pa_output, 1, 2);
     case "lna_lte_data_12_77_2level_m8"
         f_1        = 10e6;                 % Bandwidth of the 1st signal, [Hz]
         f_2        = 10e6;                 % Bandwidth of the 2nd signal, [Hz]
@@ -46,6 +52,7 @@ switch filename
         f_2_offset = 77.5e6;                % Carrier frequency of the 2nd signal, [Hz]
         f_pass     = 15e6;                  % FIR filter pass frequency, [Hz]
         f_stop     = 18e6;                 % FIR filter stop frequency, [Hz]
+        pa_output = resample(pa_output, 1, 2);
     case "lna_lte_data_17_72_2level_m8"
         f_1        = 20e6;                 % Bandwidth of the 1st signal, [Hz]
         f_2        = 20e6;                 % Bandwidth of the 2nd signal, [Hz]
@@ -54,13 +61,11 @@ switch filename
         f_2_offset = 72.5e6;                % Carrier frequency of the 2nd signal, [Hz]
         f_pass     = 25e6;                  % FIR filter pass frequency, [Hz]
         f_stop     = 30e6;                 % FIR filter stop frequency, [Hz]
+        pa_output = resample(pa_output, 1, 2);
     otherwise
         error("Unknown filename");
 end
 
-if ismember(filename, ["lna_lte_data_10_80_2level_m8", "lna_lte_data_12_77_2level_m8", "lna_lte_data_17_72_2level_m8"]) 
-    pa_output = resample(pa_output, 1, 2);
-end
 
 %%
 
@@ -173,22 +178,34 @@ T_cheb = make_whitening_transform(X_train_n_cheb, lambda_rel);
 Z_train_cheb = X_train_n_cheb * T_cheb;
 Z_test_cheb = X_test_n_cheb * T_cheb;
 
+%% learning
 
-P_n = lsqminnorm(X_train_n, y_train_n, RegularizationFactor=0.0);
-P_n_cheb = lsqminnorm(X_train_n_cheb, y_train_n, RegularizationFactor=0.0);
+% P_n = lsqminnorm(X_train_n, y_train_n, RegularizationFactor=0.0);
+% P_n_cheb = lsqminnorm(X_train_n_cheb, y_train_n, RegularizationFactor=0.0);
 
 % theta = lsqminnorm(Z_train, y_train_n, RegularizationFactor=0.0);
 % theta_cheb = lsqminnorm(Z_train_cheb, y_train_n, RegularizationFactor=0.0);
 
-block_size = 512;
-mu = 1e-2;
-num_epochs = 50;
-% [P_n, loss_base] = block_lms(X_train_n, y_train_n, block_size, mu, num_epochs);
-% [P_n_cheb, loss_cheb] = block_lms(X_train_n_cheb, y_train_n, block_size, mu, num_epochs);
+block_size = 128;
+mu = 1e-1;
+num_epochs = 100;
+% [P_n, history] = block_lms(X_train_n, y_train_n, block_size, mu, num_epochs);
+% [P_n_cheb, history_cheb] = block_lms(X_train_n_cheb, y_train_n, block_size, mu, num_epochs);
 
 % [theta, loss_base] = block_lms(Z_train, y_train_n, block_size, mu, num_epochs);
 % [theta_cheb, loss_cheb] = block_lms(Z_train_cheb, y_train_n, block_size, mu, num_epochs);
-% 
+
+
+% [P_n, history] = lms(X_train_n, y_train_n, mu, num_epochs);
+% [P_n_cheb, history_cheb] = lms(X_train_n_cheb, y_train_n, mu, num_epochs);
+
+batch_size = 128;
+lr = 1e-2;
+num_epochs = 1000;
+
+[P_n, history] = adam_matlab(X_train_n, y_train_n, batch_size, lr, num_epochs);
+[P_n_cheb, history_cheb] = adam_matlab(X_train_n_cheb, y_train_n, batch_size, lr, num_epochs);
+
 % P_n = T * theta;
 % P_n_cheb = T_cheb * theta_cheb;
 
@@ -248,6 +265,19 @@ title("PSD", filename, 'Interpreter', 'none');
 
 legend("Location", "southwest");
 fontsize(14, "points");
+
+figure
+hold on
+semilogy(history.mse, ...
+    Color = "blue", LineStyle = "-", ...
+    DisplayName = "Base Model");
+semilogy(history_cheb.mse, ...
+    Color = "green", LineStyle = "-", ...
+    DisplayName = "Chebyshev Model");
+xlabel("num epochs");
+ylabel("loss");
+grid on
+legend();
 
 %%
 function e = check_num_params(x, max_params)
@@ -471,6 +501,61 @@ end
 %%
 
 
+function [w, history] = lms(Phi, d, mu, num_epochs)
+
+    if nargin < 4
+        num_epochs = 1;
+    end
+
+    [N, K] = size(Phi);
+
+    d = d(:);
+
+    assert(numel(d) == N, ...
+        'Phi and d must have the same number of samples.');
+
+    % Initialize coefficients
+    w = complex(zeros(K, 1));
+
+    % Training history
+    history.mse = zeros(num_epochs, 1);
+    history.gradient_norm = zeros(num_epochs, 1);
+
+    for epoch = 1:num_epochs
+
+        for n = 1:N
+
+            % Current input vector
+            phi = Phi(n, :).';
+
+            % Desired output
+            desired = d(n);
+
+            % Prediction
+            y_hat = phi.' * w;
+
+            % Error
+            e = desired - y_hat;
+
+            % LMS coefficient update
+            w = w + mu * conj(phi) * e;
+
+        end
+
+        % Full training-set MSE
+        e_full = d - Phi * w;
+
+        history.mse(epoch) = mean(abs(e_full).^2);
+
+        % Gradient norm of the full objective
+        history.gradient_norm(epoch) = ...
+            norm(Phi' * e_full / N);
+
+    end
+
+end
+
+%%
 function [w, history] = block_lms( ...
     Phi, d, block_size, mu0, num_epochs, shuffle, decay)
 
@@ -544,6 +629,71 @@ end
 
 %%
 
+
+function [w, history] = adam_matlab( ...
+    Phi, d, batch_size, lr, num_epochs)
+
+    [N, K] = size(Phi);
+    d = d(:);
+
+    w = complex(zeros(K, 1));
+
+    averageGrad = [];
+    averageSqGrad = [];
+
+    beta1 = 0.9;
+    beta2 = 0.999;
+    epsilon = 1e-8;
+
+    iteration = 0;
+    num_batches = ceil(N / batch_size);
+
+    history.mse = zeros(num_epochs, 1);
+
+    for epoch = 1:num_epochs
+
+        order = randperm(N);
+
+        for b = 1:num_batches
+
+            first_idx = (b - 1) * batch_size + 1;
+            last_idx = min(b * batch_size, N);
+
+            idx = order(first_idx:last_idx);
+
+            Phi_b = Phi(idx, :);
+            d_b = d(idx);
+
+            B = numel(idx);
+
+            % Gradient of MSE:
+            % J = mean(abs(Phi_b*w - d_b).^2)
+
+            residual = Phi_b * w - d_b;
+
+            gradient = Phi_b' * residual / B;
+
+            iteration = iteration + 1;
+
+            % MATLAB Adam optimizer
+            [w, averageGrad, averageSqGrad] = ...
+                adamupdate( ...
+                    w, gradient, ...
+                    averageGrad, averageSqGrad, ...
+                    iteration, lr, beta1, beta2, epsilon);
+
+        end
+
+        residual = Phi * w - d;
+
+        history.mse(epoch) = mean(abs(residual).^2);
+
+    end
+end
+
+
+%%
+
 function T = make_whitening_transform(X, lambda_rel)
 
     if nargin < 2
@@ -576,52 +726,3 @@ function T = make_whitening_transform(X, lambda_rel)
     T = V * diag(1 ./ sqrt(eigenvalues + lambda)) * V';
 
 end
-
-%%
-
-% mu_values = [0.1, 0.5, 1.0, 1.5, 1.9];
-% 
-% num_epochs = 1000;
-% 
-% figure;
-% hold on;
-% 
-% for mu = mu_values
-% 
-%     [theta, loss] = batch_gradient_descent( ...
-%         Z_train, y_train_n, mu, num_epochs);
-% 
-%     semilogy(loss, 'DisplayName', ...
-%         sprintf('\\mu = %.1f', mu));
-% 
-% end
-% 
-% yline(mse_ls, '--k', 'LS MSE');
-% 
-% grid on;
-% xlabel('Epoch');
-% ylabel('MSE');
-% title('Batch GD: learning rate comparison');
-% legend;
-% 
-% function [w, loss_history] = batch_gradient_descent(Phi, d, mu, num_epochs)
-% 
-%     [N, K] = size(Phi);
-% 
-%     w = zeros(K, 1);
-%     loss_history = zeros(num_epochs, 1);
-% 
-%     for epoch = 1:num_epochs
-% 
-%         e = d - Phi * w;
-% 
-%         gradient = (Phi' * e) / N;
-% 
-%         w = w + mu * gradient;
-% 
-%         % Full-dataset loss after the update
-%         e = d - Phi * w;
-%         loss_history(epoch) = mean(abs(e).^2);
-% 
-%     end
-% end
