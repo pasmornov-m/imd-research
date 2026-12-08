@@ -2,21 +2,44 @@ clear all
 clearvars
 close all
 
+rng(42);
+
+t = tic;
+
 % filename = "lna_lte_data_20_40";  % Dataset filename
 % filename = "lna_lte_data_5_20";  % Dataset filename
-% filename = "lna_lte_data_10_80_2level_m8";  % Dataset filename
-filename = "lna_lte_data_12_77_2level_m8";
+filename = "lna_lte_data_10_80_2level_m8";  % Dataset filename
+% filename = "lna_lte_data_12_77_2level_m8";
 % filename = "lna_lte_data_17_72_2level_m8";
 
 % parameters estimation algorithm
 
-algorithm_name = "ls";
+% algorithm_name = "ls";
 % algorithm_name = "lms";
-% algorithm_name = "blocklms";
+algorithm_name = "blocklms";
+% algorithm_name = "adam";
+% algorithm_name = "all";
+
+use_whitening = true;
+
+% ls
+reg_factor = 0;
+
+% block lms param
+block_size = 32;
+
+% block lms and lms
+num_epochs = 100;
+shuffle = true;
+
+% adam params
+batch_size = 32;
+lr = 1e-3;
+num_epochs_adam = 500;
+
 
 % Data loading
 load("../data/" + filename + ".mat", "options", "pa_output", "waveform_1", "waveform_2");
-
 
 switch filename
     case "lna_lte_data_20_40"
@@ -103,7 +126,6 @@ waveform_imd3   = pa_output.' .* exp(-1j * 2 * pi * (1:length(pa_output)) * df /
 waveform_imd3_f = lpf(waveform_imd3.');
 waveform_imd3_f = waveform_imd3_f(dt + 1:end);
 
-
 %%
 
 % [psd_in, f]  = utils.compute_PSD(pa_output, fs);
@@ -167,57 +189,75 @@ X_train_n_cheb = X_train_cheb ./ col_norms_cheb;
 X_test_n = X_test ./ col_norms;
 X_test_n_cheb = X_test_cheb ./ col_norms_cheb;
 
+if use_whitening
 
-lambda_rel = 1e-10;
+    lambda_rel = 1e-10;
 
-T = make_whitening_transform(X_train_n, lambda_rel);
-Z_train = X_train_n * T;
-Z_test = X_test_n * T;
+    T = make_whitening_transform(X_train_n, lambda_rel);
+    T_cheb = make_whitening_transform(X_train_n_cheb, lambda_rel);
 
-T_cheb = make_whitening_transform(X_train_n_cheb, lambda_rel);
-Z_train_cheb = X_train_n_cheb * T_cheb;
-Z_test_cheb = X_test_n_cheb * T_cheb;
+    Z_train = X_train_n * T;
+    Z_test = X_test_n * T;
+
+    Z_train_cheb = X_train_n_cheb * T_cheb;
+    Z_test_cheb = X_test_n_cheb * T_cheb;
+
+else
+
+    Z_train = X_train_n;
+    Z_test = X_test_n;
+
+    Z_train_cheb = X_train_n_cheb;
+    Z_test_cheb = X_test_n_cheb;
+
+end
 
 %% learning
 
-% P_n = lsqminnorm(X_train_n, y_train_n, RegularizationFactor=0.0);
-% P_n_cheb = lsqminnorm(X_train_n_cheb, y_train_n, RegularizationFactor=0.0);
+step = analyze_lms_input(Z_train);
+step_cheb = analyze_lms_input(Z_train_cheb);
 
-% theta = lsqminnorm(Z_train, y_train_n, RegularizationFactor=0.0);
-% theta_cheb = lsqminnorm(Z_train_cheb, y_train_n, RegularizationFactor=0.0);
+disp("---------------");
+disp(algorithm_name);
+switch algorithm_name
+    case "ls"
+        theta = lsqminnorm(Z_train, y_train_n, RegularizationFactor=reg_factor);
+        theta_cheb = lsqminnorm(Z_train_cheb, y_train_n, RegularizationFactor=reg_factor);
+    case "lms"
+        [theta, history] = lms(Z_train, y_train_n, step, num_epochs, shuffle);
+        [theta_cheb, history_cheb] = lms(Z_train_cheb, y_train_n, step_cheb, num_epochs, shuffle);
+    case "blocklms"
+        [theta, history] = block_lms(Z_train, y_train_n, block_size, step, num_epochs, shuffle);
+        [theta_cheb, history_cheb] = block_lms(Z_train_cheb, y_train_n, block_size, step_cheb, num_epochs, shuffle);
+    case "adam"
+        [theta, history] = adam_matlab(Z_train, y_train_n, batch_size, lr, num_epochs_adam);
+        [theta_cheb, history_cheb] = adam_matlab(Z_train_cheb, y_train_n, batch_size, lr, num_epochs_adam);
+    otherwise
+        error("Unknown algorithm");
+end
+disp("---------------");
 
-block_size = 128;
-mu = 1e-1;
-num_epochs = 100;
-% [P_n, history] = block_lms(X_train_n, y_train_n, block_size, mu, num_epochs);
-% [P_n_cheb, history_cheb] = block_lms(X_train_n_cheb, y_train_n, block_size, mu, num_epochs);
-
-% [theta, loss_base] = block_lms(Z_train, y_train_n, block_size, mu, num_epochs);
-% [theta_cheb, loss_cheb] = block_lms(Z_train_cheb, y_train_n, block_size, mu, num_epochs);
+assert(all(isfinite(theta), 'all') && all(isfinite(theta_cheb), 'all'), 'NaN or Inf values detected');
 
 
-% [P_n, history] = lms(X_train_n, y_train_n, mu, num_epochs);
-% [P_n_cheb, history_cheb] = lms(X_train_n_cheb, y_train_n, mu, num_epochs);
+if use_whitening
 
-batch_size = 128;
-lr = 1e-2;
-num_epochs = 1000;
+    P_n = T * theta;
+    P_n_cheb = T_cheb * theta_cheb;
 
-[P_n, history] = adam_matlab(X_train_n, y_train_n, batch_size, lr, num_epochs);
-[P_n_cheb, history_cheb] = adam_matlab(X_train_n_cheb, y_train_n, batch_size, lr, num_epochs);
+else
 
-% P_n = T * theta;
-% P_n_cheb = T_cheb * theta_cheb;
+    P_n = theta;
+    P_n_cheb = theta_cheb;
+
+end
+
 
 P_lna = P_n ./ col_norms(:) * y_scale;
 P_lna_cheb = P_n_cheb ./ col_norms_cheb(:) * y_scale;
 
-
 waveform_imd3_f_out = (X_test_n * P_n) * y_scale;
 waveform_imd3_f_out_cheb = (X_test_n_cheb * P_n_cheb) * y_scale;
-
-% waveform_imd3_f_out = (Z_test * theta) * y_scale;
-% waveform_imd3_f_out_cheb = (Z_test_cheb * theta_cheb) * y_scale;
 
 % Final metrics
 nmse  = utils.compute_NMSE(waveform_imd3_f_out, y_test);
@@ -266,19 +306,24 @@ title("PSD", filename, 'Interpreter', 'none');
 legend("Location", "southwest");
 fontsize(14, "points");
 
-figure
-hold on
-semilogy(history.mse, ...
-    Color = "blue", LineStyle = "-", ...
-    DisplayName = "Base Model");
-semilogy(history_cheb.mse, ...
-    Color = "green", LineStyle = "-", ...
-    DisplayName = "Chebyshev Model");
-xlabel("num epochs");
-ylabel("loss");
-grid on
-legend();
+if exist('history', 'var')
+    figure
+    hold on
+    plot(history.mse, ...
+        Color = "blue", LineStyle = "-", ...
+        DisplayName = "Base Model");
+    plot(history_cheb.mse, ...
+        Color = "green", LineStyle = "-", ...
+        DisplayName = "Chebyshev Model");
+    xlabel("num epochs");
+    ylabel("loss");
+    grid on
+    legend();
+end
 
+%%
+elapsed_time = toc(t);
+fprintf("Execution time: %.4f seconds\n", elapsed_time);
 %%
 function e = check_num_params(x, max_params)
     e = 0;
@@ -501,18 +546,21 @@ end
 %%
 
 
-function [w, history] = lms(Phi, d, mu, num_epochs)
+function [w, history] = lms(Phi, d, mu, num_epochs, shuffle)
 
     if nargin < 4
         num_epochs = 1;
+    end
+
+    if nargin < 5
+        shuffle = false;
     end
 
     [N, K] = size(Phi);
 
     d = d(:);
 
-    assert(numel(d) == N, ...
-        'Phi and d must have the same number of samples.');
+    assert(numel(d) == N, 'Phi and d must have the same number of samples.');
 
     % Initialize coefficients
     w = complex(zeros(K, 1));
@@ -523,13 +571,21 @@ function [w, history] = lms(Phi, d, mu, num_epochs)
 
     for epoch = 1:num_epochs
 
+        if shuffle
+            order = randperm(N);
+        else
+            order = 1:N;
+        end
+
         for n = 1:N
 
+            idx = order(n);
+
             % Current input vector
-            phi = Phi(n, :).';
+            phi = Phi(idx, :).';
 
             % Desired output
-            desired = d(n);
+            desired = d(idx);
 
             % Prediction
             y_hat = phi.' * w;
@@ -548,8 +604,7 @@ function [w, history] = lms(Phi, d, mu, num_epochs)
         history.mse(epoch) = mean(abs(e_full).^2);
 
         % Gradient norm of the full objective
-        history.gradient_norm(epoch) = ...
-            norm(Phi' * e_full / N);
+        history.gradient_norm(epoch) = norm(Phi' * e_full / N);
 
     end
 
@@ -564,11 +619,11 @@ function [w, history] = block_lms( ...
     end
 
     if nargin < 6
-        shuffle = true;
+        shuffle = false;
     end
 
     if nargin < 7
-        decay = 0.02;
+        decay = 0.01;
     end
 
     [N, K] = size(Phi);
@@ -629,17 +684,23 @@ end
 
 %%
 
-
 function [w, history] = adam_matlab( ...
     Phi, d, batch_size, lr, num_epochs)
 
     [N, K] = size(Phi);
     d = d(:);
 
-    w = complex(zeros(K, 1));
+    assert(numel(d) == N, ...
+        'Phi and d must have equal sample counts.');
 
-    averageGrad = [];
-    averageSqGrad = [];
+    % Complex parameters
+    % w = complex(zeros(K, 1));
+    w = randn(K, 1) + 1j * randn(K, 1);
+    w = w / norm(w);
+
+    % Adam moments
+    m = complex(zeros(K, 1));
+    v = zeros(K, 1);
 
     beta1 = 0.9;
     beta2 = 0.999;
@@ -666,29 +727,34 @@ function [w, history] = adam_matlab( ...
 
             B = numel(idx);
 
-            % Gradient of MSE:
-            % J = mean(abs(Phi_b*w - d_b).^2)
-
+            % Gradient of complex-valued MSE
             residual = Phi_b * w - d_b;
-
-            gradient = Phi_b' * residual / B;
+            gradient = (Phi_b' * residual) / B;
 
             iteration = iteration + 1;
 
-            % MATLAB Adam optimizer
-            [w, averageGrad, averageSqGrad] = ...
-                adamupdate( ...
-                    w, gradient, ...
-                    averageGrad, averageSqGrad, ...
-                    iteration, lr, beta1, beta2, epsilon);
+            % First moment
+            m = beta1 * m + (1 - beta1) * gradient;
+
+            % Second moment (real-valued)
+            v = beta2 * v + (1 - beta2) * abs(gradient).^2;
+
+            % Bias correction
+            m_hat = m / (1 - beta1^iteration);
+            v_hat = v / (1 - beta2^iteration);
+
+            % Parameter update
+            w = w - lr * m_hat ./ (sqrt(v_hat) + epsilon);
 
         end
 
+        % Full training-set MSE
         residual = Phi * w - d;
 
         history.mse(epoch) = mean(abs(residual).^2);
 
     end
+
 end
 
 
@@ -724,5 +790,20 @@ function T = make_whitening_transform(X, lambda_rel)
 
     % Whitening transform
     T = V * diag(1 ./ sqrt(eigenvalues + lambda)) * V';
+
+end
+
+%%
+
+function estimated_step = analyze_lms_input(Phi)
+
+    row_energy = sum(abs(Phi).^2, 2);
+    max_energy = max(row_energy);
+    estimated_step = 2 / max_energy;
+
+    % mean_energy = mean(row_energy);
+    % median_energy = median(row_energy);
+    % p99_energy = prctile(row_energy, 99);
+    % max_abs_element = max(abs(Phi), [], 'all');
 
 end
