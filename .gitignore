@@ -1,4 +1,9 @@
 *~
 *.asv
+*.png
+*.jpg
+*.jpeg
+*.pdf
+*.word
 /.vscode/*
 /data/
