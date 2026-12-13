@@ -17,18 +17,18 @@ filename = "Info_RX_1";
 
 % parameters estimation algorithm
 
-algorithm_name = "ls";
+% algorithm_name = "ls";
 % algorithm_name = "lms";
 % algorithm_name = "blocklms";
 % algorithm_name = "adam";
 % algorithm_name = "gradient_descent";
-% algorithm_name = "ridge_regression";
+algorithm_name = "ridge_regression";
 
 
 use_whitening = true;
 
 % ls
-reg_factor = 0.001;
+reg_factor = 0.00;
 
 % block lms param
 block_size = 32;
@@ -38,9 +38,9 @@ num_epochs = 100;
 shuffle = true;
 
 % adam params
-batch_size = 32;
+batch_size = 256;
 lr = 1e-3;
-num_epochs_adam = 500;
+num_epochs_adam = 400;
 
 % gradient descent
 opts.mu = 0;  % automatic initial step
@@ -50,8 +50,6 @@ opts.tol = 1e-10;
 % ridge regression
 lambda = 1e-5;
 
-% Data loading
-% load("../data/" + filename + ".mat", "options", "pa_output", "waveform_1", "waveform_2", "txa", "rxa", "nfa");
 
 switch filename
     case "lna_lte_data_20_40"
@@ -166,15 +164,35 @@ P = 2;                            % Select 2 * f_1 - f_2
 M = 10;                           % Memory depth
 K = 7;                            % Nonlinearity order
 
+% chebyshev
 S  = 3;
 L1 = 2;
 L2 = 2;
 Q1 = 4;
 Q2 = 4;
 
+% gmp
+A = struct('a_max', 2, ...
+            'b_max', 2);
+
+B = struct( ...
+    'a_max', 2, ...
+    'b_max', 2, ...
+    'c_max', 2, ...
+    'd_max', 2, ...
+    'M', 4);
+
+C = struct( ...
+    'a_max', 2, ...
+    'b_max', 2, ...
+    'c_max', 2, ...
+    'd_max', 2, ...
+    'M', 4);
+
+
 idx_train = 1:N;                  % Train idx
-% idx_test  = N + 1:2*N;          % Test idx
-idx_test  = idx_train;            % Test idx
+idx_test  = N + 1:2*N;          % Test idx
+% idx_test  = idx_train;            % Test idx
 
 df = 2 * f_1_offset - f_2_offset;
 
@@ -258,21 +276,29 @@ X_train = build_regressor(x1_train, x2_train, P, M, K);
 X_train_cheb = build_dualband_cheb_gmp(x1_train, x2_train, S, L1, L2, Q1, Q2);
 X_test = build_regressor(x1_test, x2_test, P, M, K);
 X_test_cheb = build_dualband_cheb_gmp(x1_test, x2_test, S, L1, L2, Q1, Q2);
+X_train_gmp = build_regressor_gmp(x1_train, x2_train, A, B, C);
+X_test_gmp = build_regressor_gmp(x1_test, x2_test, A, B, C);
 
 
 disp("Base regressor")
 check_num_params(X_train, max_params);
 disp("Chebyshev regressor")
 check_num_params(X_train_cheb, max_params);
+disp("GMP regressor")
+check_num_params(X_train_gmp, max_params);
 
 col_norms = vecnorm(X_train);
 col_norms_cheb = vecnorm(X_train_cheb);
+col_norms_gmp = vecnorm(X_train_gmp);
 col_norms(col_norms == 0) = 1;
 col_norms_cheb(col_norms_cheb == 0) = 1;
+col_norms_gmp(col_norms_gmp == 0) = 1;
 X_train_n = X_train ./ col_norms;
 X_train_n_cheb = X_train_cheb ./ col_norms_cheb;
+X_train_n_gmp = X_train_gmp ./ col_norms_gmp;
 X_test_n = X_test ./ col_norms;
 X_test_n_cheb = X_test_cheb ./ col_norms_cheb;
+X_test_n_gmp = X_test_gmp ./ col_norms_gmp;
 
 if use_whitening
 
@@ -280,12 +306,16 @@ if use_whitening
 
     T = make_whitening_transform(X_train_n, lambda_rel);
     T_cheb = make_whitening_transform(X_train_n_cheb, lambda_rel);
+    T_gmp = make_whitening_transform(X_train_n_gmp, lambda_rel);
 
     Z_train = X_train_n * T;
     Z_test = X_test_n * T;
 
     Z_train_cheb = X_train_n_cheb * T_cheb;
     Z_test_cheb = X_test_n_cheb * T_cheb;
+
+    Z_train_gmp = X_train_n_gmp * T_gmp;
+    Z_test_gmp = X_test_n_gmp * T_gmp;
 
 else
 
@@ -295,12 +325,16 @@ else
     Z_train_cheb = X_train_n_cheb;
     Z_test_cheb = X_test_n_cheb;
 
+    Z_train_gmp = X_train_n_gmp;
+    Z_test_gmp = X_test_n_gmp;
+
 end
 
 %% learning
 
 step = analyze_lms_input(Z_train);
 step_cheb = analyze_lms_input(Z_train_cheb);
+step_gmp = analyze_lms_input(Z_train_gmp);
 
 disp("---------------");
 disp(algorithm_name);
@@ -308,47 +342,66 @@ switch algorithm_name
     case "ls"
         theta = lsqminnorm(Z_train, y_train_n, RegularizationFactor=reg_factor);
         theta_cheb = lsqminnorm(Z_train_cheb, y_train_n, RegularizationFactor=reg_factor);
+        theta_gmp = lsqminnorm(Z_train_gmp, y_train_n, RegularizationFactor=reg_factor);
     case "lms"
         [theta, history] = lms(Z_train, y_train_n, step, num_epochs, shuffle);
         [theta_cheb, history_cheb] = lms(Z_train_cheb, y_train_n, step_cheb, num_epochs, shuffle);
+        [theta_gmp, history_gmp] = lms(Z_train_gmp, y_train_n, step_gmp, num_epochs, shuffle);
     case "blocklms"
         [theta, history] = block_lms(Z_train, y_train_n, block_size, step, num_epochs, shuffle);
         [theta_cheb, history_cheb] = block_lms(Z_train_cheb, y_train_n, block_size, step_cheb, num_epochs, shuffle);
+        [theta_gmp, history_gmp] = block_lms(Z_train_gmp, y_train_n, block_size, step_gmp, num_epochs, shuffle);
     case "adam"
-        [theta, history] = adam_matlab(Z_train, y_train_n, batch_size, lr, num_epochs_adam);
-        [theta_cheb, history_cheb] = adam_matlab(Z_train_cheb, y_train_n, batch_size, lr, num_epochs_adam);
+        scheduler.enabled = true;
+        scheduler.patience = 10;
+        scheduler.factor = 0.5;
+        scheduler.min_lr = 1e-6;
+        scheduler.threshold = 1e-4;
+        log_interval = 50;
+        [theta, history] = adam_matlab(Z_train, y_train_n, batch_size, lr, num_epochs_adam, scheduler, log_interval);
+        [theta_cheb, history_cheb] = adam_matlab(Z_train_cheb, y_train_n, batch_size, lr, num_epochs_adam, scheduler, log_interval);
+        [theta_gmp, history_gmp] = adam_matlab(Z_train_gmp, y_train_n, batch_size, lr, num_epochs_adam, scheduler, log_interval);
     case "gradient_descent"
         [theta, history] = gradient_descent_complex(Z_train, y_train_n, opts);
         [theta_cheb, history_cheb] = gradient_descent_complex(Z_train_cheb, y_train_n, opts);
+        [theta_gmp, history_gmp] = gradient_descent_complex(Z_train_gmp, y_train_n, opts);
     case "ridge_regression"
         [theta, history] = ridge_regression_complex(Z_train, y_train_n, lambda);
         [theta_cheb, history_cheb] = ridge_regression_complex(Z_train_cheb, y_train_n, lambda);
+        [theta_gmp, history_gmp] = ridge_regression_complex(Z_train_gmp, y_train_n, lambda);
     otherwise
         error("Unknown algorithm");
 end
 disp("---------------");
 
-assert(all(isfinite(theta), 'all') && all(isfinite(theta_cheb), 'all'), 'NaN or Inf values detected');
-
+assert(all([ ...
+    all(isfinite(theta), 'all'), ...
+    all(isfinite(theta_cheb), 'all'), ...
+    all(isfinite(theta_gmp), 'all')]), ...
+    'NaN or Inf values detected');
 
 if use_whitening
 
     P_n = T * theta;
     P_n_cheb = T_cheb * theta_cheb;
+    P_n_gmp = T_gmp * theta_gmp;
 
 else
 
     P_n = theta;
     P_n_cheb = theta_cheb;
+    P_n_gmp = theta_gmp;
 
 end
 
 
 P_lna = P_n ./ col_norms(:) * y_scale;
 P_lna_cheb = P_n_cheb ./ col_norms_cheb(:) * y_scale;
+P_lna_gmp = P_n_gmp ./ col_norms_gmp(:) * y_scale;
 
 waveform_imd3_f_out = (X_test_n * P_n) * y_scale;
 waveform_imd3_f_out_cheb = (X_test_n_cheb * P_n_cheb) * y_scale;
+waveform_imd3_f_out_gmp = (X_test_n_gmp * P_n_gmp) * y_scale;
 
 % Final metrics
 nmse  = utils.compute_NMSE(waveform_imd3_f_out, y_test);
@@ -362,12 +415,19 @@ acepr_cheb = utils.compute_ACEPR(waveform_imd3_f_out_cheb, y_test, f_pass * 2e-6
 disp("Chebyshev regressor")
 disp("NMSE:  " + num2str(nmse_cheb,  '%.2f') + " dB");
 disp("ACEPR: " + num2str(acepr_cheb, '%.2f') + " dB");
+
+nmse_gmp  = utils.compute_NMSE(waveform_imd3_f_out_gmp, y_test);
+acepr_gmp = utils.compute_ACEPR(waveform_imd3_f_out_gmp, y_test, f_pass * 2e-6, 0, f_pass * 2e-6, fs * 1e-6);
+disp("gmp regressor")
+disp("NMSE:  " + num2str(nmse_gmp,  '%.2f') + " dB");
+disp("ACEPR: " + num2str(acepr_gmp, '%.2f') + " dB");
 %%
 % PSD plotting
 [psd_in, f]  = utils.compute_PSD(waveform_imd3, fs);
 [psd_target, ~]  = utils.compute_PSD(y_test, fs);
 [psd_predicted, ~] = utils.compute_PSD(waveform_imd3_f_out, fs);
 [psd_predicted_cheb, ~] = utils.compute_PSD(waveform_imd3_f_out_cheb, fs);
+[psd_predicted_gmp, ~] = utils.compute_PSD(waveform_imd3_f_out_gmp, fs);
 [psd_waveform_1, ~]  = utils.compute_PSD(waveform_1, fs);
 [psd_waveform_2, ~]  = utils.compute_PSD(waveform_2, fs);
 
@@ -382,6 +442,9 @@ plot(f/1e6, pow2db(psd_predicted/max(abs(psd_predicted))), ...
 plot(f/1e6, pow2db(psd_predicted_cheb/max(abs(psd_predicted_cheb))), ...
     Color = "green", LineStyle = "-", ...
     DisplayName = "Chebyshev Model (predicted IMD3)");
+plot(f/1e6, pow2db(psd_predicted_gmp/max(abs(psd_predicted_gmp))), ...
+    Color = "#622308", LineStyle = "-", ...
+    DisplayName = "GMP Model (predicted IMD3)");
 plot(f/1e6, pow2db(psd_target/max(abs(psd_target))), ...
     Color = "red", LineStyle = "-", ...
     DisplayName = "Target signal");
@@ -413,6 +476,9 @@ if exist('history', 'var')
     plot(history_cheb.mse, ...
         Color = "green", LineStyle = "-", ...
         DisplayName = "Chebyshev Model");
+    plot(history_gmp.mse, ...
+        Color = "black", LineStyle = "-", ...
+        DisplayName = "GMP Model");
     xlabel("num epochs");
     ylabel("loss");
     grid on
@@ -640,6 +706,259 @@ function T = chebyshev_matrix(z, Q)
 
 end
 
+function X = build_regressor_gmp(x1, x2, A, B, C)
+% BUILD_REGRESSOR_IMD3_GMP
+%
+% IMD3-oriented GMP regression matrix.
+%
+% Target frequency: 2*f1 - f2
+%
+% Base nonlinear interaction:
+%   z3(n) = x1(n)^2 * conj(x2(n))
+%
+% Group A: Memoryless terms
+%
+%   phi_A(a,b,n) =
+%       z3(n) * |x1(n)|^(2*a) * |x2(n)|^(2*b)
+%
+% Group B: Lagging envelope terms
+%
+%   phi_B(a,b,c,d,m,n) =
+%       z3(n) *
+%       |x1(n)|^(2*a) * |x2(n)|^(2*b) *
+%       |x1(n-m)|^(2*c) * |x2(n-m)|^(2*d)
+%
+% Group C: Leading envelope terms
+%
+%   phi_C(a,b,c,d,m,n) =
+%       z3(n-m) *
+%       |x1(n)|^(2*a) * |x2(n)|^(2*b) *
+%       |x1(n-m)|^(2*c) * |x2(n-m)|^(2*d)
+%
+% Parameters:
+%
+% A.a_max : maximum current x1 envelope exponent index
+% A.b_max : maximum current x2 envelope exponent index
+%
+% B.a_max : maximum current x1 envelope exponent index
+% B.b_max : maximum current x2 envelope exponent index
+% B.c_max : maximum delayed x1 envelope exponent index
+% B.d_max : maximum delayed x2 envelope exponent index
+% B.M     : maximum memory delay
+%
+% C.a_max : maximum current x1 envelope exponent index
+% C.b_max : maximum current x2 envelope exponent index
+% C.c_max : maximum delayed x1 envelope exponent index
+% C.d_max : maximum delayed x2 envelope exponent index
+% C.M     : maximum memory delay
+%
+% All exponent indices start at zero.
+%
+% Example:
+%
+% A = struct('a_max', 2, 'b_max', 2);
+% B = struct('a_max', 1, 'b_max', 1, ...
+%            'c_max', 1, 'd_max', 1, 'M', 5);
+% C = struct('a_max', 1, 'b_max', 1, ...
+%            'c_max', 1, 'd_max', 1, 'M', 5);
+%
+% X = build_regressor_imd3_gmp(x1, x2, A, B, C);
+%
+% Output:
+%   X : regression matrix, one column per nonlinear basis function.
+
+    x1 = x1(:);
+    x2 = x2(:);
+
+    L = numel(x1);
+
+    assert(numel(x2) == L, ...
+        'x1 and x2 must have equal lengths.');
+
+    % Validate configuration
+    validate_group_A(A);
+    validate_group_BC(B, 'B');
+    validate_group_BC(C, 'C');
+
+    % Number of coefficients
+    num_A = 0;
+    num_B = 0;
+    num_C = 0;
+
+    if ~isempty(A)
+        num_A = (A.a_max + 1) * (A.b_max + 1);
+    end
+
+    if ~isempty(B)
+        num_B = (B.a_max + 1) * (B.b_max + 1) * ...
+                (B.c_max + 1) * (B.d_max + 1) * B.M;
+    end
+
+    if ~isempty(C)
+        num_C = (C.a_max + 1) * (C.b_max + 1) * ...
+                (C.c_max + 1) * (C.d_max + 1) * C.M;
+    end
+
+    num_coeffs = num_A + num_B + num_C;
+
+    X = complex(zeros(L, num_coeffs));
+
+    col = 0;
+
+    % Base IMD3 interaction
+
+    z3 = x1.^2 .* conj(x2);
+
+    p1 = abs(x1).^2;
+    p2 = abs(x2).^2;
+
+    % Group A: Memoryless terms
+
+    if ~isempty(A)
+
+        for a = 0:A.a_max
+            for b = 0:A.b_max
+
+                col = col + 1;
+
+                phi = z3 .* ...
+                      p1.^a .* ...
+                      p2.^b;
+
+                X(:, col) = phi;
+
+            end
+        end
+    end
+
+    % Group B: Lagging envelope terms
+
+    if ~isempty(B)
+
+        for m = 1:B.M
+
+            rows = (m + 1):L;
+
+            z = z3(rows);
+
+            p1_now = p1(rows);
+            p2_now = p2(rows);
+
+            p1_delayed = p1(rows - m);
+            p2_delayed = p2(rows - m);
+
+            for a = 0:B.a_max
+                for b = 0:B.b_max
+                    for c = 0:B.c_max
+                        for d = 0:B.d_max
+
+                            col = col + 1;
+
+                            phi = z .* ...
+                                  p1_now.^a .* ...
+                                  p2_now.^b .* ...
+                                  p1_delayed.^c .* ...
+                                  p2_delayed.^d;
+
+                            X(rows, col) = phi;
+
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    % Group C: Leading envelope terms
+
+    if ~isempty(C)
+
+        for m = 1:C.M
+
+            rows = (m + 1):L;
+
+            z_delayed = z3(rows - m);
+
+            p1_now = p1(rows);
+            p2_now = p2(rows);
+
+            p1_delayed = p1(rows - m);
+            p2_delayed = p2(rows - m);
+
+            for a = 0:C.a_max
+                for b = 0:C.b_max
+                    for c = 0:C.c_max
+                        for d = 0:C.d_max
+
+                            col = col + 1;
+
+                            phi = z_delayed .* ...
+                                  p1_now.^a .* ...
+                                  p2_now.^b .* ...
+                                  p1_delayed.^c .* ...
+                                  p2_delayed.^d;
+
+                            X(rows, col) = phi;
+
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    assert(col == num_coeffs, ...
+        'Unexpected number of generated regressors.');
+
+end
+
+
+% Validation functions
+
+function validate_group_A(S)
+
+    if isempty(S)
+        return;
+    end
+
+    required = {'a_max', 'b_max'};
+
+    for k = 1:numel(required)
+        assert(isfield(S, required{k}), ...
+            'Group A must contain field %s.', required{k});
+    end
+
+    assert(S.a_max >= 0 && S.a_max == floor(S.a_max));
+    assert(S.b_max >= 0 && S.b_max == floor(S.b_max));
+
+end
+
+
+function validate_group_BC(S, name)
+
+    if isempty(S)
+        return;
+    end
+
+    required = {'a_max', 'b_max', 'c_max', 'd_max', 'M'};
+
+    for k = 1:numel(required)
+        assert(isfield(S, required{k}), ...
+            'Group %s must contain field %s.', name, required{k});
+    end
+
+    fields = {'a_max', 'b_max', 'c_max', 'd_max', 'M'};
+
+    for k = 1:numel(fields)
+        value = S.(fields{k});
+
+        assert(value >= 0 && value == floor(value), ...
+            'Group %s: %s must be a non-negative integer.', ...
+            name, fields{k});
+    end
+
+end
+
 %%
 
 
@@ -781,7 +1100,7 @@ end
 
 %%
 
-function [w, history] = adam_matlab(Phi, d, batch_size, lr, num_epochs)
+function [w, history] = adam_matlab(Phi, d, batch_size, lr, num_epochs, scheduler, log_interval)
 
     [N, K] = size(Phi);
     d = d(:);
@@ -789,10 +1108,47 @@ function [w, history] = adam_matlab(Phi, d, batch_size, lr, num_epochs)
     assert(numel(d) == N, ...
         'Phi and d must have equal sample counts.');
 
+    % Logging configuration
+    if nargin < 7 || isempty(log_interval)
+        log_interval = 0;
+    end
+
+    assert(isscalar(log_interval) && log_interval >= 0 && ...
+        log_interval == floor(log_interval), ...
+        'log_interval must be a non-negative integer.');
+
+    % Scheduler configuration
+    if nargin < 6 || isempty(scheduler)
+        scheduler = struct();
+    end
+
+    defaults.enabled = true;
+    defaults.patience = 10;
+    defaults.factor = 0.5;
+    defaults.min_lr = 1e-6;
+    defaults.threshold = 1e-4;
+
+    fields = fieldnames(defaults);
+
+    for i = 1:numel(fields)
+        name = fields{i};
+
+        if ~isfield(scheduler, name)
+            scheduler.(name) = defaults.(name);
+        end
+    end
+
+    assert(scheduler.patience >= 1, ...
+        'patience must be >= 1.');
+
+    assert(scheduler.factor > 0 && scheduler.factor < 1, ...
+        'factor must be between 0 and 1.');
+
+    assert(scheduler.min_lr > 0, ...
+        'min_lr must be positive.');
+
     % Complex parameters
     w = complex(zeros(K, 1));
-    % w = randn(K, 1) + 1j * randn(K, 1);
-    % w = w / norm(w);
 
     % Adam moments
     m = complex(zeros(K, 1));
@@ -805,7 +1161,15 @@ function [w, history] = adam_matlab(Phi, d, batch_size, lr, num_epochs)
     iteration = 0;
     num_batches = ceil(N / batch_size);
 
+    % Scheduler state
+    best_mse = Inf;
+    bad_epochs = 0;
+
+    % History
     history.mse = zeros(num_epochs, 1);
+    history.lr = zeros(num_epochs, 1);
+    history.lr_next = zeros(num_epochs, 1);
+    history.lr_reduced = false(num_epochs, 1);
 
     for epoch = 1:num_epochs
 
@@ -832,7 +1196,7 @@ function [w, history] = adam_matlab(Phi, d, batch_size, lr, num_epochs)
             % First moment
             m = beta1 * m + (1 - beta1) * gradient;
 
-            % Second moment (real-valued)
+            % Second moment
             v = beta2 * v + (1 - beta2) * abs(gradient).^2;
 
             % Bias correction
@@ -846,12 +1210,56 @@ function [w, history] = adam_matlab(Phi, d, batch_size, lr, num_epochs)
 
         % Full training-set MSE
         residual = Phi * w - d;
+        current_mse = mean(abs(residual).^2);
 
-        history.mse(epoch) = mean(abs(residual).^2);
+        history.mse(epoch) = current_mse;
+        history.lr(epoch) = lr;
+
+        % ReduceLROnPlateau
+        if scheduler.enabled
+
+            if current_mse < best_mse * (1 - scheduler.threshold)
+
+                best_mse = current_mse;
+                bad_epochs = 0;
+
+            else
+
+                bad_epochs = bad_epochs + 1;
+
+            end
+
+            if bad_epochs >= scheduler.patience && lr > scheduler.min_lr
+
+                old_lr = lr;
+                lr = max(lr * scheduler.factor, scheduler.min_lr);
+
+                bad_epochs = 0;
+
+                history.lr_reduced(epoch) = true;
+
+                if log_interval > 0
+                    fprintf(['Epoch %d: MSE plateau detected. ', ...
+                             'LR: %.3e -> %.3e\n'], ...
+                             epoch, old_lr, lr);
+                end
+
+            end
+
+        end
+
+        history.lr_next(epoch) = lr;
+
+        % Epoch logging
+        if log_interval > 0 && mod(epoch, log_interval) == 0
+            fprintf('Epoch [%d/%d] | MSE: %.6e | LR: %.3e\n', ...
+                epoch, num_epochs, current_mse, lr);
+        end
 
     end
 
 end
+
 
 %%
 
