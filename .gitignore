@@ -6,6 +6,7 @@
 *.jpeg
 *.pdf
 *.word
+*.txt
 /.vscode/*
 /data/
 /src/imd3_canceller_td.m

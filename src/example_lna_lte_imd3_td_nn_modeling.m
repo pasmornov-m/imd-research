@@ -126,9 +126,18 @@ end
 
 max_params = 1000;
 
-cfg.hiddenChannels = 6;
-cfg.kernelSize = 3;
+cfg.hiddenChannels = 4;
+cfg.kernelSize = 4;
 cfg.dilations = [1 2 4 8 16];
+
+% KP-3 configuration
+cfg.useKP = true;
+% Number of complex features produced by each KP branch.
+cfg.kpBranchDim = 2;
+% Temporal history used by each KP branch.
+cfg.kpHistoryLength = 10;
+% Number of real channels after KP compression.
+cfg.kpTCNFeatures = 4;
 
 cfg.trainRatio = 0.70;
 cfg.valRatio = 0.15;
@@ -136,7 +145,7 @@ cfg.testRatio = 0.15;
 
 cfg.sequenceLength = 512;
 cfg.batchSize = 64;
-cfg.maxEpochs = 50;
+cfg.maxEpochs = 20;
 
 cfg.learnRate = 1e-3;
 cfg.gradientThreshold = 1.0;
@@ -153,11 +162,13 @@ cfg.patience = 15;
 cfg.useGPU = canUseGPU;
 
 % Receptive field:
-% R = 1 + (kernelSize - 1) * sum(dilations)
-
 cfg.receptiveField = 1 + (cfg.kernelSize - 1) * sum(cfg.dilations);
 
-cfg.contextLength = cfg.receptiveField - 1;
+if cfg.useKP
+    cfg.contextLength = cfg.receptiveField + cfg.kpHistoryLength - 2;
+else
+    cfg.contextLength = cfg.receptiveField - 1;
+end
 
 N = 1e5;
 idx_train = 1:N;                  % Train idx
@@ -273,25 +284,32 @@ U = [
     real(x1).';
     imag(x1).';
     real(x2).';
-    imag(x2).';
-    real(z3).';
-    imag(z3).';
-
-    real(zp12).';
-    imag(zp12).';
-    real(zp21).';
-    imag(zp21).';
-    real(z5_p1).';
-    imag(z5_p1).';
-    real(z5_p2).';
-    imag(z5_p2).';
-    p1_2.';
-    p2_2.';
-    p12.'
-
-    p1.';
-    p2.';
+    imag(x2).'
 ];
+
+% U = [
+%     real(x1).';
+%     imag(x1).';
+%     real(x2).';
+%     imag(x2).';
+%     real(z3).';
+%     imag(z3).';
+% 
+%     real(zp12).';
+%     imag(zp12).';
+%     real(zp21).';
+%     imag(zp21).';
+%     real(z5_p1).';
+%     imag(z5_p1).';
+%     real(z5_p2).';
+%     imag(z5_p2).';
+%     p1_2.';
+%     p2_2.';
+%     p12.'
+% 
+%     p1.';
+%     p2.';
+% ];
 
 
 
@@ -372,23 +390,23 @@ scales = [
     x1Scale;
     x2Scale;
     x2Scale;
-    z3Scale;
-    z3Scale;
-    zp12Scale;
-    zp12Scale;
-
-    zp21Scale;
-    zp21Scale;
-    z5_p1Scale;
-    z5_p1Scale;
-    z5_p2Scale;
-    z5_p2Scale;
-    p1_2Scale;
-    p2_2Scale;
-    p12Scale;
-
-    p1Scale;
-    p2Scale;
+    % z3Scale;
+    % z3Scale;
+    % zp12Scale;
+    % zp12Scale;
+    % 
+    % zp21Scale;
+    % zp21Scale;
+    % z5_p1Scale;
+    % z5_p1Scale;
+    % z5_p2Scale;
+    % z5_p2Scale;
+    % p1_2Scale;
+    % p2_2Scale;
+    % p12Scale;
+    % 
+    % p1Scale;
+    % p2Scale;
 ];
 
 scales = max(scales, eps("single"));
@@ -407,11 +425,13 @@ Yn = Y ./ yScale;
 
 %% 6. Initialize TCN model
 
-net = createTCN8( ...
-    size(Un, 1), ...
-    cfg.hiddenChannels, ...
-    cfg.kernelSize, ...
-    cfg.dilations);
+net = createKP3TCN(size(U, 1), cfg);
+
+% net = createTCN8( ...
+%     size(Un, 1), ...
+%     cfg.hiddenChannels, ...
+%     cfg.kernelSize, ...
+%     cfg.dilations);
 
 numParams = 0;
 for i = 1:height(net.Learnables)
@@ -800,6 +820,45 @@ grid on;
 xlabel("Sample");
 ylabel("|Error|");
 
+%%
+% PSD plotting
+numPlot = min(1000, numel(yTestTrue));
+[psd_in, f]  = utils.compute_PSD(waveform_imd3(1:numPlot), fs, numPlot);
+[psd_target, ~]  = utils.compute_PSD(yTestTrue(1:numPlot), fs, numPlot);
+[psd_predicted, ~] = utils.compute_PSD(yTestPred(1:numPlot), fs, numPlot);
+[psd_waveform_1, ~]  = utils.compute_PSD(waveform_1(1:numPlot), fs, numPlot);
+[psd_waveform_2, ~]  = utils.compute_PSD(waveform_2(1:numPlot), fs, numPlot);
+
+figure
+hold on
+plot(f/1e6, pow2db(psd_in/max(abs(psd_in))), ...
+    Color = "magenta", LineStyle = "-", ...
+    DisplayName = "Measured IMD3");
+plot(f/1e6, pow2db(psd_predicted/max(abs(psd_predicted))), ...
+    Color = "blue", LineStyle = "-", ...
+    DisplayName = "predicted IMD3");
+plot(f/1e6, pow2db(psd_target/max(abs(psd_target))), ...
+    Color = "red", LineStyle = "-", ...
+    DisplayName = "Target signal");
+plot(f/1e6, pow2db(psd_waveform_1/max(abs(psd_waveform_1))), ...
+    Color = "#19cf80", LineStyle = "-", ...
+    DisplayName = "input signal 1");
+plot(f/1e6, pow2db(psd_waveform_2/max(abs(psd_waveform_2))), ...
+    Color = "#d1ba24", LineStyle = "-", ...
+    DisplayName = "input signal 2");
+
+xlim([-fs/1e6/2  fs/1e6/2]);
+xlabel("f, MHz");
+ylim([-60 0]);
+ylabel("PSD, dBW");
+
+grid on
+grid minor
+title("PSD", filename, 'Interpreter', 'none');
+
+legend("Location", "southwest");
+fontsize(14, "points");
+
 
 %% 15. Save model and experiment metadata
 
@@ -867,6 +926,322 @@ function net = createTCN8(numFeatures, hiddenChannels, kernelSize, dilations)
     net = dlnetwork(layers);
 
 end
+
+
+
+function net = createKP3TCN(numInputFeatures, cfg)
+
+    % -------------------------------------------------------------
+    % TCN layers
+    % -------------------------------------------------------------
+
+    tcnLayers = createTCNLayers( ...
+        cfg.hiddenChannels, ...
+        cfg.kernelSize, ...
+        cfg.dilations);
+
+    % -------------------------------------------------------------
+    % Standard TCN without KP
+    % -------------------------------------------------------------
+
+    if ~cfg.useKP
+
+        layers = [
+            sequenceInputLayer(numInputFeatures, ...
+                Normalization="none", ...
+                Name="input")
+
+            tcnLayers
+        ];
+
+        net = dlnetwork(layers);
+
+        return;
+    end
+
+    % -------------------------------------------------------------
+    % KP-3 configuration
+    % -------------------------------------------------------------
+
+    d = cfg.kpBranchDim;
+    L = cfg.kpHistoryLength;
+
+    assert(numInputFeatures >= 4, ...
+        "KP-3 requires at least four input channels.");
+
+    assert(d >= 1 && L >= 1, ...
+        "Invalid KP-3 configuration.");
+
+    % -------------------------------------------------------------
+    % Input layer
+    % -------------------------------------------------------------
+
+    inputLayer = sequenceInputLayer(numInputFeatures, ...
+        Normalization="none", ...
+        Name="input");
+
+    lgraph = layerGraph(inputLayer);
+
+    % -------------------------------------------------------------
+    % Branch 1: x1 history
+    % -------------------------------------------------------------
+
+    branch1 = [
+        functionLayer(@kp3ExtractX1, ...
+            Formattable=true, ...
+            Name="kp3_branch1_input")
+
+        convolution1dLayer(L, 2*d, ...
+            Padding="causal", ...
+            WeightsInitializer="glorot", ...
+            BiasInitializer="zeros", ...
+            Name="kp3_branch1_conv")
+
+        tanhLayer(Name="kp3_branch1_activation")
+    ];
+
+    % -------------------------------------------------------------
+    % Branch 2: independent x1 history
+    % -------------------------------------------------------------
+
+    branch2 = [
+        functionLayer(@kp3ExtractX1, ...
+            Formattable=true, ...
+            Name="kp3_branch2_input")
+
+        convolution1dLayer(L, 2*d, ...
+            Padding="causal", ...
+            WeightsInitializer="glorot", ...
+            BiasInitializer="zeros", ...
+            Name="kp3_branch2_conv")
+
+        tanhLayer(Name="kp3_branch2_activation")
+    ];
+
+    % -------------------------------------------------------------
+    % Branch 3: conjugated x2 history
+    % -------------------------------------------------------------
+
+    branch3 = [
+        functionLayer(@kp3ExtractX2Conj, ...
+            Formattable=true, ...
+            Name="kp3_branch3_input")
+
+        convolution1dLayer(L, 2*d, ...
+            Padding="causal", ...
+            WeightsInitializer="glorot", ...
+            BiasInitializer="zeros", ...
+            Name="kp3_branch3_conv")
+
+        tanhLayer(Name="kp3_branch3_activation")
+    ];
+
+    % -------------------------------------------------------------
+    % Kronecker product
+    % -------------------------------------------------------------
+
+    concatLayer = concatenationLayer(1, 3, ...
+        Name="kp3_concat");
+
+    kpLayer = functionLayer(@kp3Kronecker, ...
+        Formattable=true, ...
+        Name="kp3_product");
+
+    % -------------------------------------------------------------
+    % Feature compression
+    % -------------------------------------------------------------
+
+    compressionLayers = [
+        convolution1dLayer(1, cfg.kpTCNFeatures, ...
+            Padding="causal", ...
+            WeightsInitializer="glorot", ...
+            BiasInitializer="zeros", ...
+            Name="kp3_compression")
+
+        tanhLayer(Name="kp3_compression_activation")
+    ];
+
+    % -------------------------------------------------------------
+    % Add layers
+    % -------------------------------------------------------------
+
+    lgraph = addLayers(lgraph, branch1);
+    lgraph = addLayers(lgraph, branch2);
+    lgraph = addLayers(lgraph, branch3);
+
+    lgraph = addLayers(lgraph, concatLayer);
+    lgraph = addLayers(lgraph, kpLayer);
+
+    lgraph = addLayers(lgraph, compressionLayers);
+    lgraph = addLayers(lgraph, tcnLayers);
+
+    % -------------------------------------------------------------
+    % Connect branches
+    % -------------------------------------------------------------
+
+    lgraph = connectLayers(lgraph, ...
+        "input", "kp3_branch1_input");
+
+    lgraph = connectLayers(lgraph, ...
+        "input", "kp3_branch2_input");
+
+    lgraph = connectLayers(lgraph, ...
+        "input", "kp3_branch3_input");
+
+    lgraph = connectLayers(lgraph, ...
+        "kp3_branch1_activation", "kp3_concat/in1");
+
+    lgraph = connectLayers(lgraph, ...
+        "kp3_branch2_activation", "kp3_concat/in2");
+
+    lgraph = connectLayers(lgraph, ...
+        "kp3_branch3_activation", "kp3_concat/in3");
+
+    % -------------------------------------------------------------
+    % KP -> compression -> TCN
+    % -------------------------------------------------------------
+
+    lgraph = connectLayers(lgraph, ...
+        "kp3_concat", "kp3_product");
+
+    lgraph = connectLayers(lgraph, ...
+        "kp3_product", "kp3_compression");
+
+    lgraph = connectLayers(lgraph, ...
+        "kp3_compression_activation", "input_projection");
+
+    % -------------------------------------------------------------
+    % Create dlnetwork
+    % -------------------------------------------------------------
+
+    net = dlnetwork(lgraph);
+
+end
+
+
+function layers = createTCNLayers( ...
+    hiddenChannels, kernelSize, dilations)
+
+    layers = [
+        convolution1dLayer(1, hiddenChannels, ...
+            Padding="causal", ...
+            WeightsInitializer="glorot", ...
+            BiasInitializer="zeros", ...
+            Name="input_projection")
+
+        tanhLayer(Name="activation_0")
+    ];
+
+    for i = 1:numel(dilations)
+
+        layers = [
+            layers
+
+            convolution1dLayer(kernelSize, hiddenChannels, ...
+                DilationFactor=dilations(i), ...
+                Padding="causal", ...
+                WeightsInitializer="glorot", ...
+                BiasInitializer="zeros", ...
+                Name="dilated_conv_" + i)
+
+            tanhLayer(Name="activation_" + i)
+        ];
+
+    end
+
+    layers = [
+        layers
+
+        convolution1dLayer(1, 2, ...
+            Padding="causal", ...
+            WeightsInitializer="glorot", ...
+            BiasInitializer="zeros", ...
+            Name="output_projection")
+    ];
+
+end
+
+
+function S = kp3Kronecker(X)
+
+    numChannels = size(X, 1);
+    d = numChannels / 6;
+
+    A = X(1:2*d, :, :);
+    B = X(2*d+1:4*d, :, :);
+    C = X(4*d+1:6*d, :, :);
+
+    Ar = A(1:d, :, :);
+    Ai = A(d+1:2*d, :, :);
+
+    Br = B(1:d, :, :);
+    Bi = B(d+1:2*d, :, :);
+
+    Cr = C(1:d, :, :);
+    Ci = C(d+1:2*d, :, :);
+
+    % ---------------------------------------------------------
+    % A x B
+    % ---------------------------------------------------------
+
+    Ar = reshape(Ar, [d 1 1 size(X,2) size(X,3)]);
+    Ai = reshape(Ai, [d 1 1 size(X,2) size(X,3)]);
+
+    Br = reshape(Br, [1 d 1 size(X,2) size(X,3)]);
+    Bi = reshape(Bi, [1 d 1 size(X,2) size(X,3)]);
+
+    Pr = Ar .* Br - Ai .* Bi;
+    Pi = Ar .* Bi + Ai .* Br;
+
+    % ---------------------------------------------------------
+    % (A x B) x C
+    % ---------------------------------------------------------
+
+    Pr = reshape(Pr, [d*d 1 size(X,2) size(X,3)]);
+    Pi = reshape(Pi, [d*d 1 size(X,2) size(X,3)]);
+
+    Cr = reshape(Cr, [1 d size(X,2) size(X,3)]);
+    Ci = reshape(Ci, [1 d size(X,2) size(X,3)]);
+
+    Sr = Pr .* Cr - Pi .* Ci;
+    Si = Pr .* Ci + Pi .* Cr;
+
+    % ---------------------------------------------------------
+    % Output: [2*d^3, B, T]
+    % ---------------------------------------------------------
+
+    Sr = reshape(Sr, [d^3 size(X,2) size(X,3)]);
+    Si = reshape(Si, [d^3 size(X,2) size(X,3)]);
+
+    S = cat(1, Sr, Si);
+
+    % Explicitly preserve input dimension format.
+    S = dlarray(S, dims(X));
+
+end
+
+
+function X = kp3ExtractX1(U)
+
+    % x1 = Re(x1) + j*Im(x1)
+
+    X = U(1:2, :, :);
+
+end
+
+
+function X = kp3ExtractX2Conj(U)
+
+    % conj(x2) = Re(x2) - j*Im(x2)
+
+    X = cat(1, ...
+        U(3, :, :), ...
+       -U(4, :, :));
+
+end
+
+
+%%
 
 
 function [XBatch, YBatch] = makeBatch( ...
