@@ -1,7 +1,7 @@
 clear all
 clearvars
 close all
-
+%%
 rng(42);
 
 t = tic;
@@ -13,16 +13,16 @@ t = tic;
 % filename = "lna_lte_data_17_72_2level_m8";
 % filename = "lna_huawei_data_40_110_5bw";
 filename = "Info_RX_1";
-
+% filename = "Info_RX_2";
 
 % parameters estimation algorithm
 
-% algorithm_name = "ls";
+algorithm_name = "ls";
 % algorithm_name = "lms";
 % algorithm_name = "blocklms";
 % algorithm_name = "adam";
 % algorithm_name = "gradient_descent";
-algorithm_name = "ridge_regression";
+% algorithm_name = "ridge_regression";
 
 
 use_whitening = true;
@@ -123,9 +123,9 @@ switch filename
         f_2_offset = 110e6;                % Carrier frequency of the 2nd signal, [Hz]
         f_pass     = 7.5e6;                  % FIR filter pass frequency, [Hz]
         f_stop     = 9e6;                 % FIR filter stop frequency, [Hz]
-        stopband_attenuation = 80;
+        stopband_attenuation = 1;
         use_shift_and_filter = true;
-        values = {"options", "pa_output", "waveform_1", "waveform_2"};
+        values = {"pa_output", "waveform_1", "waveform_2"};
         load("../data/" + filename + ".mat", values{:});
         %
         pa_output = pa_output(:);
@@ -134,7 +134,7 @@ switch filename
         min_length = min([length(pa_output), length(waveform_1), length(waveform_2)]);
         waveform_1 = waveform_1(1:min_length);
         waveform_2 = waveform_2(1:min_length);
-    case "Info_RX_1"
+    case {"Info_RX_1", "Info_RX_2"}
         f_1        = 5e6;                 % Bandwidth of the 1st signal, [Hz]
         f_2        = 5e6;                 % Bandwidth of the 2nd signal, [Hz]
         fs         = 245.76e6;            % Sample rate, [Hz]
@@ -146,8 +146,8 @@ switch filename
         use_shift_and_filter = false;
         values = {"RX"};
         load("../data/" + filename + ".mat", values{:});
-        % pa_output = RX.noise(:);
-        pa_output = RX.y(:);
+        pa_output = RX.noise(:);
+        % pa_output = RX.y(:);
         waveform_1 = RX.x1(:);
         waveform_2 = RX.x2(:);
     otherwise
@@ -159,7 +159,7 @@ end
 max_params = 1000;
 
 % LNA IMD model hyperparameters
-N = 10e3;                         % Dataset size
+N = 1e4;                         % Dataset size
 P = 2;                            % Select 2 * f_1 - f_2
 M = 10;                           % Memory depth
 K = 7;                            % Nonlinearity order
@@ -191,8 +191,8 @@ C = struct( ...
 
 
 idx_train = 1:N;                  % Train idx
-idx_test  = N + 1:2*N;          % Test idx
-% idx_test  = idx_train;            % Test idx
+% idx_test  = N + 1:2*N;          % Test idx
+idx_test  = idx_train;            % Test idx
 
 df = 2 * f_1_offset - f_2_offset;
 
