@@ -11,11 +11,11 @@ base_path = "../data/";
 
 % filename = "lna_lte_data_20_40";  % Dataset filename
 % filename = "lna_lte_data_5_20";  % Dataset filename
-% filename = "lna_lte_data_10_80_2level_m8";  % Dataset filename
+filename = "lna_lte_data_10_80_2level_m8";  % Dataset filename
 % filename = "lna_lte_data_12_77_2level_m8";
 % filename = "lna_lte_data_17_72_2level_m8";
 % filename = "lna_huawei_data_40_110_5bw";
-filename = "Info_RX_1";
+% filename = "Info_RX_1";
 
 
 
@@ -135,9 +135,12 @@ cfg.useKP = true;
 % Number of complex features produced by each KP branch.
 cfg.kpBranchDim = 2;
 % Temporal history used by each KP branch.
-cfg.kpHistoryLength = 10;
+cfg.kpHistoryLength = 8;
 % Number of real channels after KP compression.
 cfg.kpTCNFeatures = 4;
+
+% Polynomial branch
+cfg.polyFeatures = 2;
 
 cfg.trainRatio = 0.70;
 cfg.valRatio = 0.15;
@@ -149,12 +152,6 @@ cfg.maxEpochs = 20;
 
 cfg.learnRate = 1e-3;
 cfg.gradientThreshold = 1.0;
-
-% ReduceLROnPlateau
-cfg.lrFactor = 0.5;
-cfg.lrPatience = inf;
-cfg.minLearnRate = 1e-6;
-cfg.lrMinDelta = 1e-6;
 
 cfg.validationFrequency = 1;
 cfg.patience = 15;
@@ -268,23 +265,47 @@ z3 = x1.^2 .* conj(x2);
 p1 = abs(x1).^2;
 p2 = abs(x2).^2;
 
-zp12 = x1 .* p2;
-zp21 = x2 .* p1;
+% IMD5
+z5_1 = z3 .* p1;
+z5_2 = z3 .* p2;
 
-z5_p1 = z3 .* p1;
-z5_p2 = z3 .* p2;
+% IMD7
+z7_1 = z3 .* p1.^2;
+z7_2 = z3 .* p1 .* p2;
+z7_3 = z3 .* p2.^2;
 
-p1_2 = p1.^2;
-p2_2 = p2.^2;
-p12 = p1 .* p2;
+z3p13 = z3 .* p1.^3;
+z3p23 = z3 .* p2.^3;
 
 % Feature matrix:
 
 U = [
+    % Original KP-3 inputs
     real(x1).';
     imag(x1).';
     real(x2).';
-    imag(x2).'
+    imag(x2).';
+
+    % Polynomial features
+    real(z3).';
+    imag(z3).';
+
+    real(z5_1).';
+    imag(z5_1).';
+
+    real(z5_2).';
+    imag(z5_2).';
+
+    real(z7_1).';
+    imag(z7_1).';
+
+    real(z7_2).';
+    imag(z7_2).';
+
+    real(z3p13).';
+    imag(z3p13).';
+    real(z3p23).';
+    imag(z3p23).';
 ];
 
 % U = [
@@ -294,7 +315,7 @@ U = [
 %     imag(x2).';
 %     real(z3).';
 %     imag(z3).';
-% 
+%
 %     real(zp12).';
 %     imag(zp12).';
 %     real(zp21).';
@@ -306,7 +327,7 @@ U = [
 %     p1_2.';
 %     p2_2.';
 %     p12.'
-% 
+%
 %     p1.';
 %     p2.';
 % ];
@@ -372,16 +393,13 @@ x2Scale = sqrt(mean(abs(x2(trainIdx)).^2));
 
 z3Scale = sqrt(mean(abs(z3(trainIdx)).^2));
 
-p1Scale = sqrt(mean(p1(trainIdx).^2));
-p2Scale = sqrt(mean(p2(trainIdx).^2));
+z5_1Scale = sqrt(mean(abs(z5_1(trainIdx)).^2));
+z5_2Scale = sqrt(mean(abs(z5_2(trainIdx)).^2));
+z7_1Scale = sqrt(mean(abs(z7_1(trainIdx)).^2));
+z7_2Scale = sqrt(mean(abs(z7_2(trainIdx)).^2));
 
-zp12Scale = sqrt(mean(abs(zp12(trainIdx)).^2));
-zp21Scale = sqrt(mean(abs(zp21(trainIdx)).^2));
-z5_p1Scale = sqrt(mean(abs(z5_p1(trainIdx)).^2));
-z5_p2Scale = sqrt(mean(abs(z5_p2(trainIdx)).^2));
-p1_2Scale = sqrt(mean(p1_2(trainIdx).^2));
-p2_2Scale = sqrt(mean(p2_2(trainIdx).^2));
-p12Scale = sqrt(mean(p12(trainIdx).^2));
+z3p13Scale = sqrt(mean(abs(z3p13(trainIdx)).^2));
+z3p23Scale = sqrt(mean(abs(z3p13(trainIdx)).^2));
 
 yScale = sqrt(mean(abs(y(trainIdx)).^2));
 
@@ -390,23 +408,20 @@ scales = [
     x1Scale;
     x2Scale;
     x2Scale;
-    % z3Scale;
-    % z3Scale;
-    % zp12Scale;
-    % zp12Scale;
-    % 
-    % zp21Scale;
-    % zp21Scale;
-    % z5_p1Scale;
-    % z5_p1Scale;
-    % z5_p2Scale;
-    % z5_p2Scale;
-    % p1_2Scale;
-    % p2_2Scale;
-    % p12Scale;
-    % 
-    % p1Scale;
-    % p2Scale;
+    z3Scale;
+    z3Scale;
+    z5_1Scale;
+    z5_1Scale;
+    z5_2Scale;
+    z5_2Scale;
+    z7_1Scale;
+    z7_1Scale;
+    z7_2Scale;
+    z7_2Scale;
+    z3p13Scale;
+    z3p13Scale;
+    z3p23Scale;
+    z3p23Scale;
 ];
 
 scales = max(scales, eps("single"));
@@ -612,7 +627,7 @@ for epoch = 1:cfg.maxEpochs
 
         % ReduceLROnPlateau Scheduler
 
-        if valLoss < lrBestValLoss - cfg.lrMinDelta
+        if valLoss < lrBestValLoss
 
             % Significant improvement.
             lrBestValLoss = valLoss;
@@ -626,27 +641,6 @@ for epoch = 1:cfg.maxEpochs
                 epochsWithoutLrImprovement + 1;
 
         end
-
-        % Reduce learning rate if necessary.
-        if epochsWithoutLrImprovement >= cfg.lrPatience
-
-            oldLearnRate = cfg.learnRate;
-
-            cfg.learnRate = max( ...
-                cfg.learnRate * cfg.lrFactor, ...
-                cfg.minLearnRate);
-
-            if cfg.learnRate < oldLearnRate
-
-                fprintf("\nLearning rate reduced: %.3e -> %.3e\n", oldLearnRate, cfg.learnRate);
-
-            end
-
-            % Reset scheduler counter.
-            epochsWithoutLrImprovement = 0;
-
-        end
-
 
         % Early stopping
 
@@ -929,22 +923,20 @@ end
 
 
 
+
 function net = createKP3TCN(numInputFeatures, cfg)
-
-    % -------------------------------------------------------------
-    % TCN layers
-    % -------------------------------------------------------------
-
-    tcnLayers = createTCNLayers( ...
-        cfg.hiddenChannels, ...
-        cfg.kernelSize, ...
-        cfg.dilations);
 
     % -------------------------------------------------------------
     % Standard TCN without KP
     % -------------------------------------------------------------
 
     if ~cfg.useKP
+
+        tcnLayers = createTCNLayers( ...
+            cfg.hiddenChannels, ...
+            cfg.kernelSize, ...
+            cfg.dilations, ...
+            numInputFeatures);
 
         layers = [
             sequenceInputLayer(numInputFeatures, ...
@@ -955,25 +947,24 @@ function net = createKP3TCN(numInputFeatures, cfg)
         ];
 
         net = dlnetwork(layers);
-
         return;
     end
 
     % -------------------------------------------------------------
-    % KP-3 configuration
+    % Configuration
     % -------------------------------------------------------------
 
     d = cfg.kpBranchDim;
     L = cfg.kpHistoryLength;
 
-    assert(numInputFeatures >= 4, ...
-        "KP-3 requires at least four input channels.");
+    assert(numInputFeatures >= 14, ...
+        "KP-3 + Polynomial Features requires 14 input channels.");
 
-    assert(d >= 1 && L >= 1, ...
-        "Invalid KP-3 configuration.");
+    assert(cfg.polyFeatures >= 1, ...
+        "polyFeatures must be positive.");
 
     % -------------------------------------------------------------
-    % Input layer
+    % Input
     % -------------------------------------------------------------
 
     inputLayer = sequenceInputLayer(numInputFeatures, ...
@@ -983,7 +974,7 @@ function net = createKP3TCN(numInputFeatures, cfg)
     lgraph = layerGraph(inputLayer);
 
     % -------------------------------------------------------------
-    % Branch 1: x1 history
+    % KP-3 branches
     % -------------------------------------------------------------
 
     branch1 = [
@@ -1000,10 +991,6 @@ function net = createKP3TCN(numInputFeatures, cfg)
         tanhLayer(Name="kp3_branch1_activation")
     ];
 
-    % -------------------------------------------------------------
-    % Branch 2: independent x1 history
-    % -------------------------------------------------------------
-
     branch2 = [
         functionLayer(@kp3ExtractX1, ...
             Formattable=true, ...
@@ -1017,10 +1004,6 @@ function net = createKP3TCN(numInputFeatures, cfg)
 
         tanhLayer(Name="kp3_branch2_activation")
     ];
-
-    % -------------------------------------------------------------
-    % Branch 3: conjugated x2 history
-    % -------------------------------------------------------------
 
     branch3 = [
         functionLayer(@kp3ExtractX2Conj, ...
@@ -1037,21 +1020,17 @@ function net = createKP3TCN(numInputFeatures, cfg)
     ];
 
     % -------------------------------------------------------------
-    % Kronecker product
+    % KP-3 product and compression
     % -------------------------------------------------------------
 
-    concatLayer = concatenationLayer(1, 3, ...
+    kpConcat = concatenationLayer(1, 3, ...
         Name="kp3_concat");
 
-    kpLayer = functionLayer(@kp3Kronecker, ...
+    kpProduct = functionLayer(@kp3Kronecker, ...
         Formattable=true, ...
         Name="kp3_product");
 
-    % -------------------------------------------------------------
-    % Feature compression
-    % -------------------------------------------------------------
-
-    compressionLayers = [
+    kpCompression = [
         convolution1dLayer(1, cfg.kpTCNFeatures, ...
             Padding="causal", ...
             WeightsInitializer="glorot", ...
@@ -1062,6 +1041,44 @@ function net = createKP3TCN(numInputFeatures, cfg)
     ];
 
     % -------------------------------------------------------------
+    % Polynomial feature branch
+    % -------------------------------------------------------------
+
+    polyBranch = [
+        functionLayer(@kp3ExtractPolynomial, ...
+            Formattable=true, ...
+            Name="poly_input")
+
+        convolution1dLayer(1, cfg.polyFeatures, ...
+            Padding="causal", ...
+            WeightsInitializer="glorot", ...
+            BiasInitializer="zeros", ...
+            Name="poly_projection")
+
+        tanhLayer(Name="poly_activation")
+    ];
+
+    % -------------------------------------------------------------
+    % Feature fusion
+    % -------------------------------------------------------------
+
+    featureConcat = concatenationLayer(1, 2, ...
+        Name="feature_fusion");
+
+    % -------------------------------------------------------------
+    % TCN
+    % -------------------------------------------------------------
+
+    numFusionFeatures = ...
+        cfg.kpTCNFeatures + cfg.polyFeatures;
+
+    tcnLayers = createTCNLayers( ...
+        cfg.hiddenChannels, ...
+        cfg.kernelSize, ...
+        cfg.dilations, ...
+        numFusionFeatures);
+
+    % -------------------------------------------------------------
     % Add layers
     % -------------------------------------------------------------
 
@@ -1069,14 +1086,17 @@ function net = createKP3TCN(numInputFeatures, cfg)
     lgraph = addLayers(lgraph, branch2);
     lgraph = addLayers(lgraph, branch3);
 
-    lgraph = addLayers(lgraph, concatLayer);
-    lgraph = addLayers(lgraph, kpLayer);
+    lgraph = addLayers(lgraph, kpConcat);
+    lgraph = addLayers(lgraph, kpProduct);
+    lgraph = addLayers(lgraph, kpCompression);
 
-    lgraph = addLayers(lgraph, compressionLayers);
+    lgraph = addLayers(lgraph, polyBranch);
+    lgraph = addLayers(lgraph, featureConcat);
+
     lgraph = addLayers(lgraph, tcnLayers);
 
     % -------------------------------------------------------------
-    % Connect branches
+    % Connect KP-3 branches
     % -------------------------------------------------------------
 
     lgraph = connectLayers(lgraph, ...
@@ -1097,21 +1117,37 @@ function net = createKP3TCN(numInputFeatures, cfg)
     lgraph = connectLayers(lgraph, ...
         "kp3_branch3_activation", "kp3_concat/in3");
 
-    % -------------------------------------------------------------
-    % KP -> compression -> TCN
-    % -------------------------------------------------------------
-
     lgraph = connectLayers(lgraph, ...
         "kp3_concat", "kp3_product");
 
     lgraph = connectLayers(lgraph, ...
         "kp3_product", "kp3_compression");
 
+    % -------------------------------------------------------------
+    % Connect polynomial branch
+    % -------------------------------------------------------------
+
     lgraph = connectLayers(lgraph, ...
-        "kp3_compression_activation", "input_projection");
+        "input", "poly_input");
 
     % -------------------------------------------------------------
-    % Create dlnetwork
+    % Merge both representations
+    % -------------------------------------------------------------
+
+    lgraph = connectLayers(lgraph, ...
+        "kp3_compression_activation", ...
+        "feature_fusion/in1");
+
+    lgraph = connectLayers(lgraph, ...
+        "poly_activation", ...
+        "feature_fusion/in2");
+
+    lgraph = connectLayers(lgraph, ...
+        "feature_fusion", ...
+        "input_projection");
+
+    % -------------------------------------------------------------
+    % Create network
     % -------------------------------------------------------------
 
     net = dlnetwork(lgraph);
@@ -1119,8 +1155,9 @@ function net = createKP3TCN(numInputFeatures, cfg)
 end
 
 
+
 function layers = createTCNLayers( ...
-    hiddenChannels, kernelSize, dilations)
+    hiddenChannels, kernelSize, dilations, ~)
 
     layers = [
         convolution1dLayer(1, hiddenChannels, ...
@@ -1237,6 +1274,20 @@ function X = kp3ExtractX2Conj(U)
     X = cat(1, ...
         U(3, :, :), ...
        -U(4, :, :));
+
+end
+
+
+function X = kp3ExtractPolynomial(U)
+
+    % Channels:
+    % 5:6   - IMD3
+    % 7:8   - IMD5, z3*p1
+    % 9:10  - IMD5, z3*p2
+    % 11:12 - IMD7, z3*p1^2
+    % 13:14 - IMD7, z3*p1*p2
+
+    X = U(5:18, :, :);
 
 end
 

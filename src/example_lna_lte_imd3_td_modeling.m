@@ -8,11 +8,11 @@ t = tic;
 
 % filename = "lna_lte_data_20_40";  % Dataset filename
 % filename = "lna_lte_data_5_20";  % Dataset filename
-% filename = "lna_lte_data_10_80_2level_m8";  % Dataset filename
+filename = "lna_lte_data_10_80_2level_m8";  % Dataset filename
 % filename = "lna_lte_data_12_77_2level_m8";
 % filename = "lna_lte_data_17_72_2level_m8";
 % filename = "lna_huawei_data_40_110_5bw";
-filename = "Info_RX_1";
+% filename = "Info_RX_1";
 % filename = "Info_RX_2";
 
 % parameters estimation algorithm
@@ -161,7 +161,7 @@ max_params = 1000;
 % LNA IMD model hyperparameters
 N = 1e4;                         % Dataset size
 P = 2;                            % Select 2 * f_1 - f_2
-M = 10;                           % Memory depth
+M = 6;                           % Memory depth
 K = 7;                            % Nonlinearity order
 
 % chebyshev
