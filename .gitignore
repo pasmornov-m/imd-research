@@ -9,5 +9,6 @@
 *.txt
 /.vscode/*
 /data/
+/copy_repo
 /src/imd3_canceller_td.m
 /src/Untitled-1.md
