@@ -4,7 +4,7 @@ number_file = 6;
 table_file_num = [1,2,5,6,9,10];
 table_bw= [5,5,10,10,20,20];
 delay_table =[27,22,40,45,0,0];
-%% ----------------------------------------------------------------------%% 
+%% ----------------------------------------------------------------------%%
 
 key_table_bw = {5,10,20};
 table_fc1 = [40,42.5,47.5];
@@ -15,9 +15,9 @@ Fc2 = containers.Map(key_table_bw,table_fc2);
 fs = 245.76*1e6;
 Fpass = table_bw(number_file);
 Apass = 0.01; % нерановномерность в полосе пропускания (LPF.mat)
-Astop = 50;  % уровень подавления             
+Astop = 50;  % уровень подавления
 Fstop = Fpass+1; %полоса пропускания + переходная
-% Hd = LPF(fs/1e6,Fpass,Fstop,Apass,Astop); 
+% Hd = LPF(fs/1e6,Fpass,Fstop,Apass,Astop);
 Hd = designfilt('lowpassfir', ...
     'PassbandFrequency', Fpass, ...
     'StopbandFrequency', Fstop, ...
@@ -27,9 +27,9 @@ Hd = designfilt('lowpassfir', ...
 
 Fpass_i = 1.5*table_bw(number_file);
 Apass_i = 0.01; % нерановномерность в полосе пропускания (LPF.mat)
-Astop_i = 50;  % уровень подавления             
+Astop_i = 50;  % уровень подавления
 Fstop_i = Fpass_i+1; %полоса пропускания + переходная
-% Hd_i = LPF(fs/1e6,Fpass_i,Fstop_i,Apass_i,Astop_i); 
+% Hd_i = LPF(fs/1e6,Fpass_i,Fstop_i,Apass_i,Astop_i);
 Hd_i = designfilt('lowpassfir', ...
     'PassbandFrequency', Fpass_i, ...
     'StopbandFrequency', Fstop_i, ...
@@ -102,7 +102,7 @@ disp("INR1_dB: " + num2str(INR1_dB))
 % [~, i2] = min(resf(:,1));  m1b = resf(i2,2);  m2b = resf(i2,3);
 % fprintf('Ступень 1 (шаг 1 отвод): m1=%d, m2=%d, NMSE_val=%+.2f дБ\n\n', ...
 %     m1b, m2b, 10*log10(resf(i2,1)));
-% 
+%
 % function y = shifted(x, m)
 %     y = [zeros(m,1); x(1:end-m)];
 % end
@@ -145,4 +145,12 @@ RX.noise = noise;
 RX.fs = fs;
 RX.Nfft = 8192;
 RX.bw = table_bw(number_file);
-save Info_RX_6 RX;
+% save Info_RX_6 RX;
+
+save_path = "../data/";
+
+save_name = sprintf("Info_RX_%d.mat", number_file);
+save_file = fullfile(save_path, save_name);
+save(save_file, 'RX', '-v7.3');
+
+fprintf("Saved experiment %d: %s\n", number_file, save_file);
