@@ -148,7 +148,7 @@ cfg.testRatio = 0.15;
 
 cfg.sequenceLength = 512;
 cfg.batchSize = 64;
-cfg.maxEpochs = 20;
+cfg.maxEpochs = 50;
 
 cfg.learnRate = 1e-3;
 cfg.gradientThreshold = 1.0;
