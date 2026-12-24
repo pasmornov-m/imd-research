@@ -128,7 +128,7 @@ max_params = 700;
 cfg.kpBranchDim = 2;
 cfg.kpHistoryLength = 8;
 cfg.kpFeatures = 4;
-cfg.polyFeatures = 1;
+cfg.polyFeatures = 2;
 
 % GRU replaces the complete TCN stack.
 cfg.gruHiddenUnits = 8;
@@ -196,23 +196,17 @@ assert(N > 10*cfg.sequenceLength, "Dataset is too short.");
 
 % Complex IMD3 interaction and higher-order envelope-weighted terms.
 z3 = x1.^2 .* conj(x2);
-
 p1 = abs(x1).^2;
 p2 = abs(x2).^2;
 
 z5_1 = z3 .* p1;
 z5_2 = z3 .* p2;
-
 z7_1 = z3 .* p1.^2;
 z7_2 = z3 .* p1 .* p2;
-
 z3p13 = z3 .* p1.^3;
 z3p23 = z3 .* p2.^3;
 
-% 4 raw I/Q channels
-% 14 polynomial channels
-% 2 amplitude-conditioning channels
-
+% 4 raw I/Q channels + 7 complex polynomial terms (14 channels).
 U = [
     real(x1).';
     imag(x1).';
@@ -221,34 +215,21 @@ U = [
 
     real(z3).';
     imag(z3).';
-
     real(z5_1).';
     imag(z5_1).';
-
     real(z5_2).';
     imag(z5_2).';
-
     real(z7_1).';
     imag(z7_1).';
-
     real(z7_2).';
     imag(z7_2).';
-
     real(z3p13).';
     imag(z3p13).';
-
     real(z3p23).';
-    imag(z3p23).';
-
-    % AC-GRU conditioning features
-    p1.';
-    p2.'
+    imag(z3p23).'
 ];
 
-Y = [
-    real(y).';
-    imag(y).'
-];
+Y = [real(y).'; imag(y).'];
 
 U = single(U);
 Y = single(Y);
@@ -290,11 +271,7 @@ for k = 1:numel(complexFeatures)
     scales(rows) = single(s);
 end
 
-scales(19) = single(mean(p1(trainIdx)));
-scales(20) = single(mean(p2(trainIdx)));
-
 scales = max(scales, eps("single"));
-
 yScale = single(sqrt(mean(abs(y(trainIdx)).^2)));
 yScale = max(yScale, eps("single"));
 
@@ -303,7 +280,7 @@ Yn = Y ./ yScale;
 
 %% 7. Create KP-3 + GRU network
 
-net = createKP3ACGRU(size(Un,1),cfg);
+net = createKP3GRU(size(Un,1), cfg);
 
 numParams = sum(cellfun(@numel, net.Learnables.Value));
 fprintf("\nTrainable parameters: %d\n", numParams);
@@ -533,85 +510,42 @@ fprintf("Execution time: %.2f seconds\n",elapsedTime);
 % Local functions
 % ========================================================================
 
-function net = createKP3ACGRU(numInputFeatures,cfg)
-% KP-3 + Polynomial + Amplitude-Conditioned GRU
-%
-% Input:
-%   1:2    - x1 (I/Q)
-%   3:4    - x2 (I/Q)
-%   5:18   - polynomial features (Re/Im)
-%   19:20  - amplitude-conditioning features (p1,p2)
-%
-% All data have layout [C,B,T].
+function net = createKP3GRU(numInputFeatures,cfg)
+% KP-3 complex multilinear feature transform followed by a GRU sequence
+% model. The input layout is [C,B,T].
 
     d = cfg.kpBranchDim;
     L = cfg.kpHistoryLength;
 
-    assert(numInputFeatures == 20, ...
-        "Expected 20 input channels.");
-
+    assert(numInputFeatures == 18, ...
+        "Expected 18 input channels: four I/Q + fourteen polynomial.");
     assert(cfg.polyFeatures >= 1);
 
-    %% Input
-
-    inputLayer = sequenceInputLayer( ...
-        numInputFeatures, ...
-        Normalization="none", ...
-        Name="input");
-
+    inputLayer = sequenceInputLayer(numInputFeatures, ...
+        Normalization="none",Name="input");
     lgraph = layerGraph(inputLayer);
 
-    %% KP-3 branch 1
-
     branch1 = [
-        functionLayer( ...
-            @kp3ExtractX1, ...
-            Formattable=true, ...
-            Name="kp3_branch1_input")
-
-        convolution1dLayer( ...
-            L,2*d, ...
-            Padding="causal", ...
-            WeightsInitializer="glorot", ...
-            BiasInitializer="zeros", ...
+        functionLayer(@kp3ExtractX1,Formattable=true,Name="kp3_branch1_input")
+        convolution1dLayer(L,2*d,Padding="causal", ...
+            WeightsInitializer="glorot",BiasInitializer="zeros", ...
             Name="kp3_branch1_conv")
-
         tanhLayer(Name="kp3_branch1_activation")
     ];
 
-    %% KP-3 branch 2
-
     branch2 = [
-        functionLayer( ...
-            @kp3ExtractX1, ...
-            Formattable=true, ...
-            Name="kp3_branch2_input")
-
-        convolution1dLayer( ...
-            L,2*d, ...
-            Padding="causal", ...
-            WeightsInitializer="glorot", ...
-            BiasInitializer="zeros", ...
+        functionLayer(@kp3ExtractX1,Formattable=true,Name="kp3_branch2_input")
+        convolution1dLayer(L,2*d,Padding="causal", ...
+            WeightsInitializer="glorot",BiasInitializer="zeros", ...
             Name="kp3_branch2_conv")
-
         tanhLayer(Name="kp3_branch2_activation")
     ];
 
-    %% KP-3 branch 3
-
     branch3 = [
-        functionLayer( ...
-            @kp3ExtractX2Conj, ...
-            Formattable=true, ...
-            Name="kp3_branch3_input")
-
-        convolution1dLayer( ...
-            L,2*d, ...
-            Padding="causal", ...
-            WeightsInitializer="glorot", ...
-            BiasInitializer="zeros", ...
+        functionLayer(@kp3ExtractX2Conj,Formattable=true,Name="kp3_branch3_input")
+        convolution1dLayer(L,2*d,Padding="causal", ...
+            WeightsInitializer="glorot",BiasInitializer="zeros", ...
             Name="kp3_branch3_conv")
-
         tanhLayer(Name="kp3_branch3_activation")
     ];
 
@@ -619,143 +553,56 @@ function net = createKP3ACGRU(numInputFeatures,cfg)
     lgraph = addLayers(lgraph,branch2);
     lgraph = addLayers(lgraph,branch3);
 
-    %% KP-3 complex Kronecker product
-
-    lgraph = addLayers( ...
-        lgraph, ...
-        concatenationLayer(1,3,Name="kp3_concat"));
-
-    lgraph = addLayers( ...
-        lgraph, ...
-        functionLayer( ...
-            @kp3Kronecker, ...
-            Formattable=true, ...
-            Name="kp3_product"));
+    lgraph = addLayers(lgraph,concatenationLayer(1,3,Name="kp3_concat"));
+    lgraph = addLayers(lgraph,functionLayer(@kp3Kronecker, ...
+        Formattable=true,Name="kp3_product"));
 
     kpCompression = [
-        convolution1dLayer( ...
-            1,cfg.kpFeatures, ...
-            Padding="causal", ...
-            WeightsInitializer="glorot", ...
-            BiasInitializer="zeros", ...
+        convolution1dLayer(1,cfg.kpFeatures,Padding="causal", ...
+            WeightsInitializer="glorot",BiasInitializer="zeros", ...
             Name="kp3_compression")
-
         tanhLayer(Name="kp3_compression_activation")
     ];
-
     lgraph = addLayers(lgraph,kpCompression);
 
-    %% Polynomial branch
-
     polyBranch = [
-        functionLayer( ...
-            @kp3ExtractPolynomial, ...
-            Formattable=true, ...
-            Name="poly_input")
-
-        convolution1dLayer( ...
-            1,cfg.polyFeatures, ...
-            Padding="causal", ...
-            WeightsInitializer="glorot", ...
-            BiasInitializer="zeros", ...
+        functionLayer(@kp3ExtractPolynomial,Formattable=true,Name="poly_input")
+        convolution1dLayer(1,cfg.polyFeatures,Padding="causal", ...
+            WeightsInitializer="glorot",BiasInitializer="zeros", ...
             Name="poly_projection")
-
         tanhLayer(Name="poly_activation")
     ];
-
     lgraph = addLayers(lgraph,polyBranch);
 
-    %% Amplitude-conditioning branch
+    lgraph = addLayers(lgraph,concatenationLayer(1,2,Name="feature_fusion"));
 
-    % Directly passes normalized p1 and p2 to the GRU.
-    % No trainable parameters are introduced in this branch.
-
-    ampBranch = functionLayer( ...
-        @kp3ExtractAmplitude, ...
-        Formattable=true, ...
-        Name="amp_condition");
-
-    lgraph = addLayers(lgraph,ampBranch);
-
-    %% Feature fusion
-
-    % KP-3:               cfg.kpFeatures
-    % Polynomial:         cfg.polyFeatures
-    % Amplitude features: 2
-
-    fusionLayer = concatenationLayer( ...
-        1,3,Name="feature_fusion");
-
-    lgraph = addLayers(lgraph,fusionLayer);
-
-    %% Amplitude-Conditioned GRU
-
+    % GRU processes the fused feature sequence. OutputMode="sequence"
+    % ensures that a prediction is produced at every time step.
     gruHead = [
-        gruLayer( ...
-            cfg.gruHiddenUnits, ...
-            OutputMode="sequence", ...
-            Name="ac_gru")
-
-        fullyConnectedLayer( ...
-            2, ...
-            Name="output_projection")
+        gruLayer(cfg.gruHiddenUnits,OutputMode="sequence",Name="gru")
+        fullyConnectedLayer(2,Name="output_projection")
     ];
-
     lgraph = addLayers(lgraph,gruHead);
 
-    %% Connections
+    % Three KP branches.
+    lgraph = connectLayers(lgraph,"input","kp3_branch1_input");
+    lgraph = connectLayers(lgraph,"input","kp3_branch2_input");
+    lgraph = connectLayers(lgraph,"input","kp3_branch3_input");
 
-    % Three KP-3 branches
-    lgraph = connectLayers( ...
-        lgraph,"input","kp3_branch1_input");
+    lgraph = connectLayers(lgraph,"kp3_branch1_activation","kp3_concat/in1");
+    lgraph = connectLayers(lgraph,"kp3_branch2_activation","kp3_concat/in2");
+    lgraph = connectLayers(lgraph,"kp3_branch3_activation","kp3_concat/in3");
 
-    lgraph = connectLayers( ...
-        lgraph,"input","kp3_branch2_input");
+    lgraph = connectLayers(lgraph,"kp3_concat","kp3_product");
+    lgraph = connectLayers(lgraph,"kp3_product","kp3_compression");
 
-    lgraph = connectLayers( ...
-        lgraph,"input","kp3_branch3_input");
-
-    % KP-3 concatenation
-    lgraph = connectLayers( ...
-        lgraph,"kp3_branch1_activation","kp3_concat/in1");
-
-    lgraph = connectLayers( ...
-        lgraph,"kp3_branch2_activation","kp3_concat/in2");
-
-    lgraph = connectLayers( ...
-        lgraph,"kp3_branch3_activation","kp3_concat/in3");
-
-    % KP-3 product and compression
-    lgraph = connectLayers( ...
-        lgraph,"kp3_concat","kp3_product");
-
-    lgraph = connectLayers( ...
-        lgraph,"kp3_product","kp3_compression");
-
-    % Polynomial branch
-    lgraph = connectLayers( ...
-        lgraph,"input","poly_input");
-
-    % Amplitude-conditioning branch
-    lgraph = connectLayers( ...
-        lgraph,"input","amp_condition");
-
-    % Three-way feature fusion
-    lgraph = connectLayers( ...
-        lgraph,"kp3_compression_activation","feature_fusion/in1");
-
-    lgraph = connectLayers( ...
-        lgraph,"poly_activation","feature_fusion/in2");
-
-    lgraph = connectLayers( ...
-        lgraph,"amp_condition","feature_fusion/in3");
-
-    % AC-GRU
-    lgraph = connectLayers( ...
-        lgraph,"feature_fusion","ac_gru");
+    % Polynomial branch and fusion.
+    lgraph = connectLayers(lgraph,"input","poly_input");
+    lgraph = connectLayers(lgraph,"kp3_compression_activation","feature_fusion/in1");
+    lgraph = connectLayers(lgraph,"poly_activation","feature_fusion/in2");
+    lgraph = connectLayers(lgraph,"feature_fusion","gru");
 
     net = dlnetwork(lgraph);
-
 end
 
 
@@ -775,15 +622,6 @@ function X = kp3ExtractPolynomial(U)
     X = U(5:18,:,:);
 end
 
-function X = kp3ExtractAmplitude(U)
-
-    % Channels:
-    % 19 - normalized power of x1
-    % 20 - normalized power of x2
-
-    X = U(19:20,:,:);
-
-end
 
 function S = kp3Kronecker(X)
 % Complex triple product of the three learned branch representations.
