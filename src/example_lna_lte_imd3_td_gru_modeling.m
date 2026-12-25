@@ -7,15 +7,20 @@ t = tic;
 
 %% 1. Dataset configuration
 
-base_path = "../data/";
-
 % filename = "lna_lte_data_20_40";  % Dataset filename
 % filename = "lna_lte_data_5_20";  % Dataset filename
 % filename = "lna_lte_data_10_80_2level_m8";  % Dataset filename
 % filename = "lna_lte_data_12_77_2level_m8";
 % filename = "lna_lte_data_17_72_2level_m8";
 % filename = "lna_huawei_data_40_110_5bw";
-filename = "Info_RX_1";
+% filename = "Info_RX_1";
+% filename = "Info_RX_2";
+% filename = "Info_RX_3";
+% filename = "Info_RX_4";
+% filename = "Info_RX_5";
+filename = "Info_RX_6";
+
+base_path = "../data/";
 
 switch filename
     case "lna_lte_data_20_40"
@@ -100,18 +105,33 @@ switch filename
         min_length = min([length(pa_output), length(waveform_1), length(waveform_2)]);
         waveform_1 = waveform_1(1:min_length);
         waveform_2 = waveform_2(1:min_length);
-    case "Info_RX_1"
-        f_1        = 5e6;                 % Bandwidth of the 1st signal, [Hz]
-        f_2        = 5e6;                 % Bandwidth of the 2nd signal, [Hz]
-        fs         = 245.76e6;            % Sample rate, [Hz]
-        f_1_offset = 40e6;                % Carrier frequency of the 1st signal, [Hz]
-        f_2_offset = 110e6;                % Carrier frequency of the 2nd signal, [Hz]
-        f_pass     = 7.5e6;               % FIR filter pass frequency, [Hz]
-        f_stop     = 9e6;                 % FIR filter stop frequency, [Hz]
-        stopband_attenuation = 80;
-        use_shift_and_filter = false;
+    case {"Info_RX_1", "Info_RX_2", "Info_RX_3", "Info_RX_4", "Info_RX_5", "Info_RX_6"}
         values = {"RX"};
         load(base_path + filename + ".mat", values{:});
+        f_1        = RX.bw * 1e6;                 % Bandwidth of the 1st signal, [Hz]
+        f_2        = RX.bw * 1e6;                 % Bandwidth of the 2nd signal, [Hz]
+        fs         = 245.76e6;            % Sample rate, [Hz]
+        switch RX.bw
+            case 5
+                f_1_offset = 40e6;                % Carrier frequency of the 1st signal, [Hz]
+                f_2_offset = 110e6;                % Carrier frequency of the 2nd signal, [Hz]
+                f_pass     = 7.5e6;               % FIR filter pass frequency, [Hz]
+                f_stop     = 9e6;                 % FIR filter stop frequency, [Hz]
+            case 10
+                f_1_offset = 42.5e6;                % Carrier frequency of the 1st signal, [Hz]
+                f_2_offset = 107.5e6;                % Carrier frequency of the 2nd signal, [Hz]
+                f_pass     = 15e6;                  % FIR filter pass frequency, [Hz]
+                f_stop     = 18e6;                 % FIR filter stop frequency, [Hz]
+            case 20
+                f_1_offset = 47.5e6;                % Carrier frequency of the 1st signal, [Hz]
+                f_2_offset = 102.5e6;                % Carrier frequency of the 2nd signal, [Hz]
+                f_pass     = 25e6;                  % FIR filter pass frequency, [Hz]
+                f_stop     = 30e6;                 % FIR filter stop frequency, [Hz]
+        end
+
+        stopband_attenuation = 80;
+        use_shift_and_filter = false;
+
         % pa_output = RX.noise(:);
         pa_output = RX.y(:);
         waveform_1 = RX.x1(:);

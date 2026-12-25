@@ -13,7 +13,11 @@ t = tic;
 % filename = "lna_lte_data_17_72_2level_m8";
 % filename = "lna_huawei_data_40_110_5bw";
 % filename = "Info_RX_1";
-filename = "Info_RX_2";
+% filename = "Info_RX_2";
+% filename = "Info_RX_3";
+% filename = "Info_RX_4";
+% filename = "Info_RX_5";
+filename = "Info_RX_6";
 
 % parameters estimation algorithm
 
@@ -51,6 +55,8 @@ opts.tol = 1e-10;
 lambda = 1e-5;
 
 
+base_path = "../data/";
+
 switch filename
     case "lna_lte_data_20_40"
         f_1        = 5e6;                 % Bandwidth of the 1st signal, [Hz]
@@ -63,7 +69,7 @@ switch filename
         stopband_attenuation = 80;
         use_shift_and_filter = true;
         values = {"options", "pa_output", "waveform_1", "waveform_2"};
-        load("../data/" + filename + ".mat", values{:});
+        load(base_path + filename + ".mat", values{:});
     case "lna_lte_data_5_20"
         f_1        = 5e6;                 % Bandwidth of the 1st signal, [Hz]
         f_2        = 5e6;                 % Bandwidth of the 2nd signal, [Hz]
@@ -75,7 +81,7 @@ switch filename
         stopband_attenuation = 80;
         use_shift_and_filter = true;
         values = {"options", "pa_output", "waveform_1", "waveform_2"};
-        load("../data/" + filename + ".mat", values{:});
+        load(base_path + filename + ".mat", values{:});
     case "lna_lte_data_10_80_2level_m8"
         f_1        = 5e6;                 % Bandwidth of the 1st signal, [Hz]
         f_2        = 5e6;                 % Bandwidth of the 2nd signal, [Hz]
@@ -87,7 +93,7 @@ switch filename
         stopband_attenuation = 80;
         use_shift_and_filter = true;
         values = {"options", "pa_output", "waveform_1", "waveform_2"};
-        load("../data/" + filename + ".mat", values{:});
+        load(base_path + filename + ".mat", values{:});
         pa_output = resample(pa_output, 1, 2);
     case "lna_lte_data_12_77_2level_m8"
         f_1        = 10e6;                 % Bandwidth of the 1st signal, [Hz]
@@ -100,7 +106,7 @@ switch filename
         stopband_attenuation = 80;
         use_shift_and_filter = true;
         values = {"options", "pa_output", "waveform_1", "waveform_2"};
-        load("../data/" + filename + ".mat", values{:});
+        load(base_path + filename + ".mat", values{:});
         pa_output = resample(pa_output, 1, 2);
     case "lna_lte_data_17_72_2level_m8"
         f_1        = 20e6;                 % Bandwidth of the 1st signal, [Hz]
@@ -113,7 +119,7 @@ switch filename
         stopband_attenuation = 80;
         use_shift_and_filter = true;
         values = {"options", "pa_output", "waveform_1", "waveform_2"};
-        load("../data/" + filename + ".mat", values{:});
+        load(base_path + filename + ".mat", values{:});
         pa_output = resample(pa_output, 1, 2);
     case "lna_huawei_data_40_110_5bw"
         f_1        = 5e6;                 % Bandwidth of the 1st signal, [Hz]
@@ -126,7 +132,7 @@ switch filename
         stopband_attenuation = 1;
         use_shift_and_filter = true;
         values = {"pa_output", "waveform_1", "waveform_2"};
-        load("../data/" + filename + ".mat", values{:});
+        load(base_path + filename + ".mat", values{:});
         %
         pa_output = pa_output(:);
         waveform_1 = waveform_1(:);
@@ -136,7 +142,7 @@ switch filename
         waveform_2 = waveform_2(1:min_length);
     case {"Info_RX_1", "Info_RX_2", "Info_RX_3", "Info_RX_4", "Info_RX_5", "Info_RX_6"}
         values = {"RX"};
-        load("../data/" + filename + ".mat", values{:});
+        load(base_path + filename + ".mat", values{:});
         f_1        = RX.bw * 1e6;                 % Bandwidth of the 1st signal, [Hz]
         f_2        = RX.bw * 1e6;                 % Bandwidth of the 2nd signal, [Hz]
         fs         = 245.76e6;            % Sample rate, [Hz]
@@ -171,16 +177,19 @@ end
 
 %%
 
-max_params = 10000;
+max_params = 1000;
 
 % hyperparameters base regressor
-N = 1e4;                         % Dataset size
-P = 4;                            % Select 2 * f_1 - f_2
+P = 2;                            % Select 2 * f_1 - f_2
 M = 10;                           % Memory depth
 K = 7;                            % Nonlinearity order
+
 % volterra
-L = M;
-SW = 1;
+P_volterra = 5;
+M_volterra = 7;
+K_volterra = 4;
+L_volterra = M_volterra;
+SW_volterra = 1;
 
 % chebyshev
 S  = 3;
@@ -208,10 +217,11 @@ C = struct( ...
     'd_max', 2, ...
     'M', 4);
 
+N = 1e4;                         % Dataset size
 
 idx_train = 1:N;                  % Train idx
-% idx_test  = N + 1:2*N;          % Test idx
-idx_test  = idx_train;            % Test idx
+idx_test  = N + 1:2*N;          % Test idx
+% idx_test  = idx_train;            % Test idx
 
 df = 2 * f_1_offset - f_2_offset;
 
@@ -284,13 +294,24 @@ fontsize(14, "points");
 
 y_scale = signal_preproc.y_scale;
 
-[X_train_volterra, train_padding_idx] = models.build_volterra_regressor(x1_train, x2_train, P, M, K, L, SW);
-[X_test_volterra, test_padding_idx] = models.build_volterra_regressor(x1_test, x2_test, P, M, K, L, SW);
+train_padding_idx = nan;
+test_padding_idx = nan;
 
-x1_train = x1_train(train_padding_idx);
-x2_train = x2_train(train_padding_idx);
-x1_test = x1_test(test_padding_idx);
-x2_test = x2_test(test_padding_idx);
+[X_train_volterra, train_padding_idx] = models.build_volterra_regressor(x1_train, x2_train, P_volterra, M_volterra, K_volterra, L_volterra, SW_volterra);
+[X_test_volterra, test_padding_idx] = models.build_volterra_regressor(x1_test, x2_test, P_volterra, M_volterra, K_volterra, L_volterra, SW_volterra);
+
+if ~isnan(train_padding_idx)
+    x1_train = x1_train(train_padding_idx);
+    x2_train = x2_train(train_padding_idx);
+    y_train  = y_train(train_padding_idx);
+    y_train_n = y_train_n(train_padding_idx);
+end
+
+if ~isnan(test_padding_idx)
+    x1_test = x1_test(test_padding_idx);
+    x2_test = x2_test(test_padding_idx);
+    y_test  = y_test(test_padding_idx);
+end
 
 X_train = models.build_regressor(x1_train, x2_train, P, M, K);
 X_test = models.build_regressor(x1_test, x2_test, P, M, K);
@@ -300,20 +321,6 @@ X_test_cheb = models.build_dualband_cheb_mp(x1_test, x2_test, S, L1, L2, Q1, Q2)
 
 X_train_gmp = models.build_regressor_gmp(x1_train, x2_train, A, B, C);
 X_test_gmp = models.build_regressor_gmp(x1_test, x2_test, A, B, C);
-
-
-% X_train = X_train(train_padding_idx);
-% X_test = X_test(test_padding_idx);
-
-% X_train_cheb = X_train_cheb(train_padding_idx);
-% X_test_cheb = X_test_cheb(test_padding_idx);
-
-% X_train_gmp = X_train_gmp(train_padding_idx);
-% X_test_gmp = X_test_gmp(test_padding_idx);
-
-y_train = y_train(train_padding_idx);
-y_train_n = y_train_n(train_padding_idx);
-y_test = y_test(test_padding_idx);
 
 disp("Base regressor")
 check_num_params(X_train, max_params);
