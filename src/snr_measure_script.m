@@ -1,8 +1,9 @@
-clc;
-close all;
+clear all
+clearvars
+close all
 
 %% ----------------------------------------------------------------------%%
-number_file = 4;
+number_file = 3;
 table_file_num = [1,2,5,6,9,10];
 table_bw= [5,5,10,10,20,20];
 delay_table =[27,22,40,45,0,0];
@@ -51,52 +52,6 @@ Ps = Py - Pn;                   % сигнал = смесь − шум (неко
 INR1_dB = 10*log10(Ps / Pn);
 disp("INR1_dB: " + num2str(INR1_dB))
 
-
-%%
-% %% 5. Ступень 1: сеточный скан (m1, m2) + c-only МНК
-% res = zeros(numel(0:4:80)*numel(0:2:40), 3);  k = 0;
-% fit  = 1:10000; val  = 10001:length(sig1);
-% for m1 = 0:4:80
-%     u1c = shifted(sig1, m1);
-%     for m2 = 0:2:40
-%         u2c  = shifted(sig2, m2);
-%         base = conj(u2c).*u1c.^2;
-%         X    = base;%[base, abs(u1c).^2.*base, abs(u2c).^2.*base];
-%         c    = (X(fit,:)'*X(fit,:)) \ (X(fit,:)'*sigi(fit));
-%         k = k + 1;
-%         res(k,:) = [mean(abs(sigi(val) - X(val,:)*c).^2)/mean(abs(sigi(val)).^2), m1, m2];
-%     end
-% end
-% [~, ord] = sort(res(:,1));  res = res(ord,:);
-% fprintf('Ступень 1, топ-5 (грубый шаг 4/2 отвода):\n');
-% for i = 1:5
-%     fprintf('  m1=%2d m2=%2d  2m1+m2=%3d  NMSE_val=%+.2f дБ\n', ...
-%         res(i,2), res(i,3), 2*res(i,2)+res(i,3), 10*log10(res(i,1)));
-% end
-% % fprintf('  истина: tau1=%d, tau2=%d, 2tau1+tau2=%d\n', tau1, tau2, 2*tau1+tau2);
-% % fprintf('  (минимум лежит на дне гейдж-долины по 2*m1+m2;\n');
-% % fprintf('   абсолютное разделение m1/m2 требует внешних данных)\n');
-% [~, ib] = min(res(:,1));  m1b = res(ib,2);  m2b = res(ib,3);
-% % локальное уточнение с шагом 1 отвод
-% resf = zeros(49, 3);  k = 0;
-% for m1 = (m1b-3):(m1b+3)
-%     u1c = shifted(sig1, m1);
-%     for m2 = (m2b-3):(m2b+3)
-%         u2c  = shifted(sig2, m2);
-%         base = conj(u2c).*u1c.^2;
-%         X    = base;%[base, abs(u1c).^2.*base, abs(u2c).^2.*base];
-%         c    = (X(fit,:)'*X(fit,:)) \ (X(fit,:)'*sigi(fit));
-%         k = k + 1;
-%         resf(k,:) = [mean(abs(sigi(val) - X(val,:)*c).^2)/mean(abs(sigi(val)).^2), m1, m2];
-%     end
-% end
-% [~, i2] = min(resf(:,1));  m1b = resf(i2,2);  m2b = resf(i2,3);
-% fprintf('Ступень 1 (шаг 1 отвод): m1=%d, m2=%d, NMSE_val=%+.2f дБ\n\n', ...
-%     m1b, m2b, 10*log10(resf(i2,1)));
-%
-% function y = shifted(x, m)
-%     y = [zeros(m,1); x(1:end-m)];
-% end
 
 %%
 
