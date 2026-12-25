@@ -171,13 +171,16 @@ end
 
 %%
 
-max_params = 1000;
+max_params = 10000;
 
-% LNA IMD model hyperparameters
+% hyperparameters base regressor
 N = 1e4;                         % Dataset size
-P = 2;                            % Select 2 * f_1 - f_2
+P = 4;                            % Select 2 * f_1 - f_2
 M = 10;                           % Memory depth
 K = 7;                            % Nonlinearity order
+% volterra
+L = M;
+SW = 1;
 
 % chebyshev
 S  = 3;
@@ -281,13 +284,36 @@ fontsize(14, "points");
 
 y_scale = signal_preproc.y_scale;
 
+[X_train_volterra, train_padding_idx] = models.build_volterra_regressor(x1_train, x2_train, P, M, K, L, SW);
+[X_test_volterra, test_padding_idx] = models.build_volterra_regressor(x1_test, x2_test, P, M, K, L, SW);
+
+x1_train = x1_train(train_padding_idx);
+x2_train = x2_train(train_padding_idx);
+x1_test = x1_test(test_padding_idx);
+x2_test = x2_test(test_padding_idx);
+
 X_train = models.build_regressor(x1_train, x2_train, P, M, K);
-X_train_cheb = models.build_dualband_cheb_mp(x1_train, x2_train, S, L1, L2, Q1, Q2);
 X_test = models.build_regressor(x1_test, x2_test, P, M, K);
+
+X_train_cheb = models.build_dualband_cheb_mp(x1_train, x2_train, S, L1, L2, Q1, Q2);
 X_test_cheb = models.build_dualband_cheb_mp(x1_test, x2_test, S, L1, L2, Q1, Q2);
+
 X_train_gmp = models.build_regressor_gmp(x1_train, x2_train, A, B, C);
 X_test_gmp = models.build_regressor_gmp(x1_test, x2_test, A, B, C);
 
+
+% X_train = X_train(train_padding_idx);
+% X_test = X_test(test_padding_idx);
+
+% X_train_cheb = X_train_cheb(train_padding_idx);
+% X_test_cheb = X_test_cheb(test_padding_idx);
+
+% X_train_gmp = X_train_gmp(train_padding_idx);
+% X_test_gmp = X_test_gmp(test_padding_idx);
+
+y_train = y_train(train_padding_idx);
+y_train_n = y_train_n(train_padding_idx);
+y_test = y_test(test_padding_idx);
 
 disp("Base regressor")
 check_num_params(X_train, max_params);
@@ -295,6 +321,8 @@ disp("Chebyshev regressor")
 check_num_params(X_train_cheb, max_params);
 disp("GMP regressor")
 check_num_params(X_train_gmp, max_params);
+disp("volterra regressor")
+check_num_params(X_train_volterra, max_params);
 
 % Column normalization and optional whitening.
 % Each regressor gets its own preprocessing state because its columns
@@ -311,6 +339,9 @@ preproc_cfg.lambda_rel = 1e-10;
 [Z_train_gmp, Z_test_gmp, preproc_gmp] = ...
     utils.preprocess_regressor(X_train_gmp, X_test_gmp, preproc_cfg);
 
+[Z_train_volterra, Z_test_volterra, preproc_volterra] = ...
+    utils.preprocess_regressor(X_train_volterra, X_test_volterra, preproc_cfg);
+
 
 %%
 % learning
@@ -318,6 +349,8 @@ preproc_cfg.lambda_rel = 1e-10;
 step = analyze_lms_input(Z_train);
 step_cheb = analyze_lms_input(Z_train_cheb);
 step_gmp = analyze_lms_input(Z_train_gmp);
+step_volterra = analyze_lms_input(Z_train_volterra);
+
 
 disp("---------------");
 disp(algorithm_name);
@@ -326,14 +359,17 @@ switch algorithm_name
         theta = lsqminnorm(Z_train, y_train_n, RegularizationFactor=reg_factor);
         theta_cheb = lsqminnorm(Z_train_cheb, y_train_n, RegularizationFactor=reg_factor);
         theta_gmp = lsqminnorm(Z_train_gmp, y_train_n, RegularizationFactor=reg_factor);
+        theta_volterra = lsqminnorm(Z_train_volterra, y_train_n, RegularizationFactor=reg_factor);
     case "lms"
         [theta, history] = lms(Z_train, y_train_n, step, num_epochs, shuffle);
         [theta_cheb, history_cheb] = lms(Z_train_cheb, y_train_n, step_cheb, num_epochs, shuffle);
         [theta_gmp, history_gmp] = lms(Z_train_gmp, y_train_n, step_gmp, num_epochs, shuffle);
+        [theta_volterra, history_volterra] = lms(Z_train_volterra, y_train_n, step_volterra, num_epochs, shuffle);
     case "blocklms"
         [theta, history] = block_lms(Z_train, y_train_n, block_size, step, num_epochs, shuffle);
         [theta_cheb, history_cheb] = block_lms(Z_train_cheb, y_train_n, block_size, step_cheb, num_epochs, shuffle);
         [theta_gmp, history_gmp] = block_lms(Z_train_gmp, y_train_n, block_size, step_gmp, num_epochs, shuffle);
+        [theta_volterra, history_volterra] = block_lms(Z_train_volterra, y_train_n, block_size, step_volterra, num_epochs, shuffle);
     case "adam"
         scheduler.enabled = true;
         scheduler.patience = 10;
@@ -344,14 +380,17 @@ switch algorithm_name
         [theta, history] = adam_matlab(Z_train, y_train_n, batch_size, lr, num_epochs_adam, scheduler, log_interval);
         [theta_cheb, history_cheb] = adam_matlab(Z_train_cheb, y_train_n, batch_size, lr, num_epochs_adam, scheduler, log_interval);
         [theta_gmp, history_gmp] = adam_matlab(Z_train_gmp, y_train_n, batch_size, lr, num_epochs_adam, scheduler, log_interval);
+        [theta_volterra, history_volterra] = adam_matlab(Z_train_volterra, y_train_n, batch_size, lr, num_epochs_adam, scheduler, log_interval);
     case "gradient_descent"
         [theta, history] = gradient_descent_complex(Z_train, y_train_n, opts);
         [theta_cheb, history_cheb] = gradient_descent_complex(Z_train_cheb, y_train_n, opts);
         [theta_gmp, history_gmp] = gradient_descent_complex(Z_train_gmp, y_train_n, opts);
+        [theta_volterra, history_volterra] = gradient_descent_complex(Z_train_volterra, y_train_n, opts);
     case "ridge_regression"
         [theta, history] = ridge_regression_complex(Z_train, y_train_n, lambda);
         [theta_cheb, history_cheb] = ridge_regression_complex(Z_train_cheb, y_train_n, lambda);
         [theta_gmp, history_gmp] = ridge_regression_complex(Z_train_gmp, y_train_n, lambda);
+        [theta_volterra, history_volterra] = ridge_regression_complex(Z_train_volterra, y_train_n, lambda);
     otherwise
         error("Unknown algorithm");
 end
@@ -360,7 +399,8 @@ disp("---------------");
 assert(all([ ...
     all(isfinite(theta), 'all'), ...
     all(isfinite(theta_cheb), 'all'), ...
-    all(isfinite(theta_gmp), 'all')]), ...
+    all(isfinite(theta_gmp), 'all'), ...
+    all(isfinite(theta_volterra), 'all')]), ...
     'NaN or Inf values detected');
 
 
@@ -371,10 +411,12 @@ assert(all([ ...
 [P_n, P_lna] = utils.restore_model_coefficients(theta, preproc_base, y_scale);
 [P_n_cheb, P_lna_cheb] = utils.restore_model_coefficients(theta_cheb, preproc_cheb, y_scale);
 [P_n_gmp, P_lna_gmp] = utils.restore_model_coefficients(theta_gmp, preproc_gmp, y_scale);
+[P_n_volterra, P_lna_volterra] = utils.restore_model_coefficients(theta_volterra, preproc_volterra, y_scale);
 
 waveform_imd3_f_out = (preproc_base.X_test_normalized * P_n) * y_scale;
 waveform_imd3_f_out_cheb = (preproc_cheb.X_test_normalized * P_n_cheb) * y_scale;
 waveform_imd3_f_out_gmp = (preproc_gmp.X_test_normalized * P_n_gmp) * y_scale;
+waveform_imd3_f_out_volterra = (preproc_volterra.X_test_normalized * P_n_volterra) * y_scale;
 
 % Final metrics
 nmse  = utils.compute_NMSE(waveform_imd3_f_out, y_test);
@@ -394,6 +436,12 @@ acepr_gmp = utils.compute_ACEPR(waveform_imd3_f_out_gmp, y_test, f_pass * 2e-6, 
 disp("gmp regressor")
 disp("NMSE:  " + num2str(nmse_gmp,  '%.2f') + " dB");
 disp("ACEPR: " + num2str(acepr_gmp, '%.2f') + " dB");
+
+nmse_volterra  = utils.compute_NMSE(waveform_imd3_f_out_volterra, y_test);
+acepr_volterra = utils.compute_ACEPR(waveform_imd3_f_out_volterra, y_test, f_pass * 2e-6, 0, f_pass * 2e-6, fs * 1e-6);
+disp("volterra regressor")
+disp("NMSE:  " + num2str(nmse_volterra,  '%.2f') + " dB");
+disp("ACEPR: " + num2str(acepr_volterra, '%.2f') + " dB");
 %%
 % PSD plotting
 [psd_in, f]  = utils.compute_PSD(waveform_imd3, fs);
@@ -401,6 +449,7 @@ disp("ACEPR: " + num2str(acepr_gmp, '%.2f') + " dB");
 [psd_predicted, ~] = utils.compute_PSD(waveform_imd3_f_out, fs);
 [psd_predicted_cheb, ~] = utils.compute_PSD(waveform_imd3_f_out_cheb, fs);
 [psd_predicted_gmp, ~] = utils.compute_PSD(waveform_imd3_f_out_gmp, fs);
+[psd_predicted_volterra, ~] = utils.compute_PSD(waveform_imd3_f_out_volterra, fs);
 [psd_waveform_1, ~]  = utils.compute_PSD(waveform_1, fs);
 [psd_waveform_2, ~]  = utils.compute_PSD(waveform_2, fs);
 
@@ -418,6 +467,9 @@ plot(f/1e6, pow2db(psd_predicted_cheb/max(abs(psd_predicted_cheb))), ...
 plot(f/1e6, pow2db(psd_predicted_gmp/max(abs(psd_predicted_gmp))), ...
     Color = "#622308", LineStyle = "-", ...
     DisplayName = "GMP Model (predicted IMD3)");
+plot(f/1e6, pow2db(psd_predicted_volterra/max(abs(psd_predicted_volterra))), ...
+    Color = "#61067c", LineStyle = "-", ...
+    DisplayName = "Volterra Model (predicted IMD3)");
 plot(f/1e6, pow2db(psd_target/max(abs(psd_target))), ...
     Color = "red", LineStyle = "-", ...
     DisplayName = "Target signal");
@@ -452,6 +504,9 @@ if exist('history', 'var')
     plot(history_gmp.mse, ...
         Color = "black", LineStyle = "-", ...
         DisplayName = "GMP Model");
+    plot(history_volterra.mse, ...
+        Color = "yellow", LineStyle = "-", ...
+        DisplayName = "Volterra Model");
     xlabel("num epochs");
     ylabel("loss");
     grid on
