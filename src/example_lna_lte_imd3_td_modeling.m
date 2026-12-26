@@ -21,8 +21,9 @@ filename = "Info_RX_6";
 
 % parameters estimation algorithm
 
-algorithm_name = "ls";
+% algorithm_name = "ls";
 % algorithm_name = "lms";
+algorithm_name = "rls";
 % algorithm_name = "blocklms";
 % algorithm_name = "adam";
 % algorithm_name = "gradient_descent";
@@ -54,6 +55,10 @@ opts.tol = 1e-10;
 % ridge regression
 lambda = 1e-5;
 
+% rls
+lambda_rls = 0.5;
+num_epochs_rls = 5;
+shuffle_rls = false;
 
 data = utils.load_data_from_file(filename);
 
@@ -152,15 +157,19 @@ if use_shift_and_filter
     dt  = round(outputDelay(lpf) * fs);
 
     % filtering
-    waveform_imd3_f = lpf(waveform_imd3.');
-    waveform_imd3_f = waveform_imd3_f(dt + 1:end);
+    waveform_imd3_f_unaligned = lpf(waveform_imd3.');
+    waveform_imd3_f = waveform_imd3_f_unaligned(dt + 1:end);
 
 else
     waveform_imd3 = pa_output;
     waveform_imd3_f = pa_output;
+    waveform_imd3_f_unaligned = pa_output;
 end
 
-
+if ~isnan(noise)
+    [INR_IMD_dB, y_imd_power, noise_power] = utils.measure_inr(waveform_imd3_f_unaligned, noise);
+    fprintf("\nIMD3 band INR: %.3f dB\n", INR_IMD_dB);
+end
 
 %%
 
@@ -310,6 +319,11 @@ switch algorithm_name
         [theta_cheb, history_cheb] = ridge_regression_complex(Z_train_cheb, y_train_n, lambda);
         [theta_gmp, history_gmp] = ridge_regression_complex(Z_train_gmp, y_train_n, lambda);
         [theta_volterra, history_volterra] = ridge_regression_complex(Z_train_volterra, y_train_n, lambda);
+    case "rls"
+        [theta, history] = rls(Z_train, y_train_n, lambda_rls, num_epochs_rls, shuffle_rls);
+        [theta_cheb, history_cheb] = rls(Z_train_cheb, y_train_n, lambda_rls, num_epochs_rls, shuffle_rls);
+        [theta_gmp, history_gmp] = rls(Z_train_gmp, y_train_n, lambda_rls, num_epochs_rls, shuffle_rls);
+        [theta_volterra, history_volterra] = rls(Z_train_volterra, y_train_n, lambda_rls, num_epochs_rls, shuffle_rls);
     otherwise
         error("Unknown algorithm");
 end
@@ -333,9 +347,13 @@ assert(all([ ...
 [P_n_volterra, P_lna_volterra] = utils.restore_model_coefficients(theta_volterra, preproc_volterra, y_scale);
 
 waveform_imd3_f_out = (preproc_base.X_test_normalized * P_n) * y_scale;
+residual_base = y_test - waveform_imd3_f_out;
 waveform_imd3_f_out_cheb = (preproc_cheb.X_test_normalized * P_n_cheb) * y_scale;
+residual_cheb = y_test - waveform_imd3_f_out_cheb;
 waveform_imd3_f_out_gmp = (preproc_gmp.X_test_normalized * P_n_gmp) * y_scale;
+residual_gmp = y_test - waveform_imd3_f_out_gmp;
 waveform_imd3_f_out_volterra = (preproc_volterra.X_test_normalized * P_n_volterra) * y_scale;
+residual_volterra = y_test - waveform_imd3_f_out_volterra;
 
 % Final metrics
 nmse  = utils.compute_NMSE(waveform_imd3_f_out, y_test);
@@ -344,10 +362,10 @@ fprintf("\nBase regressor\n");
 disp("NMSE:  " + num2str(nmse,  '%.2f') + " db");
 disp("ACEPR: " + num2str(acepr, '%.2f') + " db");
 if ~isnan(noise)
-    [residual_inr_db, residualPower_db, noisePower_db] = utils.measure_inr(waveform_imd3_f_out, noise);
+    [residual_inr_db, residualPower_db, noisePower_db] = utils.measure_inr(residual_base, noise);
     fprintf("Noise power: %.3f db\n", noisePower_db);
     fprintf("Residual power: %.3f db\n", residualPower_db);
-    fprintf("Noise power - Residual power: %.3f db\n", noisePower_db - residualPower_db);
+    fprintf("Residual power - Noise power: %.3f db\n", residualPower_db - noisePower_db);
 end
 
 
@@ -357,10 +375,10 @@ fprintf("\nChebyshev regressor\n");
 disp("NMSE:  " + num2str(nmse_cheb,  '%.2f') + " db");
 disp("ACEPR: " + num2str(acepr_cheb, '%.2f') + " db");
 if ~isnan(noise)
-    [residual_inr_db_cheb, residualPower_db_cheb, noisePower_db_cheb] = utils.measure_inr(waveform_imd3_f_out_cheb, noise);
+    [residual_inr_db_cheb, residualPower_db_cheb, noisePower_db_cheb] = utils.measure_inr(residual_cheb, noise);
     fprintf("Noise power: %.3f db\n", noisePower_db_cheb);
     fprintf("Residual power: %.3f db\n", residualPower_db_cheb);
-    fprintf("Noise power - Residual power: %.3f db\n", noisePower_db_cheb - residualPower_db_cheb);
+    fprintf("Residual power - Noise power: %.3f db\n", residualPower_db_cheb - noisePower_db_cheb);
 end
 
 nmse_gmp  = utils.compute_NMSE(waveform_imd3_f_out_gmp, y_test);
@@ -369,10 +387,10 @@ fprintf("\ngmp regressor\n");
 disp("NMSE:  " + num2str(nmse_gmp,  '%.2f') + " db");
 disp("ACEPR: " + num2str(acepr_gmp, '%.2f') + " db");
 if ~isnan(noise)
-    [residual_inr_db_gmp, residualPower_db_gmp, noisePower_db_gmp] = utils.measure_inr(waveform_imd3_f_out_gmp, noise);
+    [residual_inr_db_gmp, residualPower_db_gmp, noisePower_db_gmp] = utils.measure_inr(residual_gmp, noise);
     fprintf("Noise power: %.3f db\n", noisePower_db_gmp);
     fprintf("Residual power: %.3f db\n", residualPower_db_gmp);
-    fprintf("Noise power - Residual power: %.3f db\n", noisePower_db_gmp - residualPower_db_gmp);
+    fprintf("Residual power - Noise power: %.3f db\n", residualPower_db_gmp - noisePower_db_gmp);
 end
 
 nmse_volterra  = utils.compute_NMSE(waveform_imd3_f_out_volterra, y_test);
@@ -381,10 +399,10 @@ fprintf("\nvolterra regressor\n");
 disp("NMSE:  " + num2str(nmse_volterra,  '%.2f') + " db");
 disp("ACEPR: " + num2str(acepr_volterra, '%.2f') + " db");
 if ~isnan(noise)
-    [residual_inr_db_volterra, residualPower_db_volterra, noisePower_db_volterra] = utils.measure_inr(waveform_imd3_f_out_volterra, noise);
+    [residual_inr_db_volterra, residualPower_db_volterra, noisePower_db_volterra] = utils.measure_inr(residual_volterra, noise);
     fprintf("Noise power: %.3f db\n", noisePower_db_volterra);
     fprintf("Residual power: %.3f db\n", residualPower_db_volterra);
-    fprintf("Noise power - Residual power: %.3f db\n", noisePower_db_volterra - residualPower_db_volterra);
+    fprintf("Residual power - Noise power: %.3f db\n", residualPower_db_volterra - noisePower_db_volterra);
 end
 
 fprintf("\n");
@@ -950,5 +968,94 @@ estimated_step = 2 / max_energy;
 % median_energy = median(row_energy);
 % p99_energy = prctile(row_energy, 99);
 % max_abs_element = max(abs(Phi), [], 'all');
+
+end
+
+%%
+
+
+function [w, history] = rls(Phi, d, lambda, num_epochs, shuffle)
+
+if nargin < 4
+    num_epochs = 1;
+end
+
+if nargin < 5
+    shuffle = false;
+end
+
+[N, K] = size(Phi);
+
+d = d(:);
+
+assert(numel(d) == N, ...
+    'Phi and d must have the same number of samples.');
+
+assert(lambda > 0 && lambda <= 1, ...
+    'Forgetting factor lambda must be in (0, 1].');
+
+assert(num_epochs >= 1 && mod(num_epochs, 1) == 0, ...
+    'num_epochs must be a positive integer.');
+
+% Initialize coefficients
+w = complex(zeros(K, 1));
+
+% Initialize inverse correlation matrix
+delta = 1e-6;
+P = eye(K) / delta;
+
+% Training history
+history.mse = zeros(num_epochs, 1);
+history.gradient_norm = zeros(num_epochs, 1);
+
+for epoch = 1:num_epochs
+
+    if shuffle
+        order = randperm(N);
+    else
+        order = 1:N;
+    end
+
+    for n = 1:N
+
+        idx = order(n);
+
+        % Current input vector
+        phi = Phi(idx, :).';
+
+        % Desired output
+        desired = d(idx);
+
+        % Prediction
+        y_hat = phi.' * w;
+
+        % Prediction error
+        e = desired - y_hat;
+
+        % RLS gain vector
+        P_phi = P * conj(phi);
+
+        denominator = lambda + phi.' * P_phi;
+
+        k = P_phi / denominator;
+
+        % Coefficient update
+        w = w + k * e;
+
+        % Inverse correlation matrix update
+        P = (P - k * (phi.' * P)) / lambda;
+
+    end
+
+    % Full training-set MSE
+    e_full = d - Phi * w;
+
+    history.mse(epoch) = mean(abs(e_full).^2);
+
+    % Gradient norm of the full objective
+    history.gradient_norm(epoch) = ...
+        norm(Phi' * e_full / N);
+
+end
 
 end

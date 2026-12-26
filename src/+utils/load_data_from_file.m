@@ -109,7 +109,7 @@ function data = load_data_from_file(filename)
             data.f_2_offset = 110e6;
             data.f_pass = 7.5e6;
             data.f_stop = 9e6;
-            data.stopband_attenuation = 1;
+            data.stopband_attenuation = 30;
             data.use_shift_and_filter = true;
 
             values = {"pa_output", "waveform_1", "waveform_2"};

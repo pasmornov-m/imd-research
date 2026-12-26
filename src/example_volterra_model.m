@@ -4,7 +4,7 @@ close all
 
 %% 1. Experiment configuration
 
-experimentNumber = 3;
+experimentNumber = 6 ;
 
 rawFileNumbers = [1, 2, 5, 6, 9, 10];
 bandwidthTable = [5, 5, 10, 10, 20, 20];
