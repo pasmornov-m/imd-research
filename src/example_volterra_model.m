@@ -4,7 +4,7 @@ close all
 
 %% 1. Experiment configuration
 
-experimentNumber = 6;
+experimentNumber = 3;
 
 rawFileNumbers = [1, 2, 5, 6, 9, 10];
 bandwidthTable = [5, 5, 10, 10, 20, 20];
@@ -96,11 +96,7 @@ noise = utils.freq_convert( ...
 
 %% 6. INR estimation in the IMD3 band
 
-noisePower = mean(abs(noise).^2);
-receivedPower = mean(abs(yIMD).^2);
-signalPower = receivedPower - noisePower;
-
-INR_IMD_dB = 10 * log10(signalPower / noisePower);
+[INR_IMD_dB, y_imd_power, noise_power] = utils.measure_inr(yIMD, noise);
 
 fprintf("IMD3 band INR: %.3f dB\n", INR_IMD_dB);
 
@@ -312,13 +308,10 @@ title("Residual signal analysis");
 
 %% 18. Noise and residual power
 
-noisePower_dB = 10 * log10( ...
-    mean(abs(noise(1000:end-100)).^2));
+[residual_inr_db, residualPower_dB, noisePower_dB] = utils.measure_inr(residual, noise(1000:end-100));
 
-residualPower_dB = 10 * log10( ...
-    mean(abs(residual).^2));
-
-fprintf("\nNoise power: %.3f dB\n", noisePower_dB);
-fprintf("Residual power: %.3f dB\n", residualPower_dB);
+fprintf("\nNoise power: %f\n", noisePower_dB);
+fprintf("Residual power: %f\n", residualPower_dB);
+fprintf("Residual inr: %.3f dB\n", residual_inr_db);
 
 fprintf("\nExperiment %d processing completed.\n", experimentNumber);

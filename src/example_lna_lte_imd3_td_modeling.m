@@ -82,6 +82,11 @@ if isfield(data, "RX")
     RX = data.RX;
 end
 
+noise = nan;
+if isfield(data, "noise")
+    noise = data.noise;
+end
+
 %%
 
 max_params = 1000;
@@ -127,8 +132,8 @@ C = struct( ...
 N = 1e4;                         % Dataset size
 
 idx_train = 1:N;                  % Train idx
-idx_test  = N + 1:2*N;          % Test idx
-% idx_test  = idx_train;            % Test idx
+% idx_test  = N + 1:2*N;          % Test idx
+idx_test  = idx_train;            % Test idx
 
 df = 2 * f_1_offset - f_2_offset;
 
@@ -182,7 +187,7 @@ plot(f/1e6, pow2db(psd_waveform_2/max(abs(psd_waveform_2))), ...
 xlim([-fs/1e6/2  fs/1e6/2]);
 xlabel("f, MHz");
 ylim([-60 0]);
-ylabel("PSD, dBW");
+ylabel("PSD, dbW");
 
 grid on
 grid minor
@@ -335,27 +340,55 @@ waveform_imd3_f_out_volterra = (preproc_volterra.X_test_normalized * P_n_volterr
 % Final metrics
 nmse  = utils.compute_NMSE(waveform_imd3_f_out, y_test);
 acepr = utils.compute_ACEPR(waveform_imd3_f_out, y_test, f_pass * 2e-6, 0, f_pass * 2e-6, fs * 1e-6);
-disp("Base regressor")
-disp("NMSE:  " + num2str(nmse,  '%.2f') + " dB");
-disp("ACEPR: " + num2str(acepr, '%.2f') + " dB");
+fprintf("\nBase regressor\n");
+disp("NMSE:  " + num2str(nmse,  '%.2f') + " db");
+disp("ACEPR: " + num2str(acepr, '%.2f') + " db");
+if ~isnan(noise)
+    [residual_inr_db, residualPower_db, noisePower_db] = utils.measure_inr(waveform_imd3_f_out, noise);
+    fprintf("Noise power: %.3f db\n", noisePower_db);
+    fprintf("Residual power: %.3f db\n", residualPower_db);
+    fprintf("Noise power - Residual power: %.3f db\n", noisePower_db - residualPower_db);
+end
+
 
 nmse_cheb  = utils.compute_NMSE(waveform_imd3_f_out_cheb, y_test);
 acepr_cheb = utils.compute_ACEPR(waveform_imd3_f_out_cheb, y_test, f_pass * 2e-6, 0, f_pass * 2e-6, fs * 1e-6);
-disp("Chebyshev regressor")
-disp("NMSE:  " + num2str(nmse_cheb,  '%.2f') + " dB");
-disp("ACEPR: " + num2str(acepr_cheb, '%.2f') + " dB");
+fprintf("\nChebyshev regressor\n");
+disp("NMSE:  " + num2str(nmse_cheb,  '%.2f') + " db");
+disp("ACEPR: " + num2str(acepr_cheb, '%.2f') + " db");
+if ~isnan(noise)
+    [residual_inr_db_cheb, residualPower_db_cheb, noisePower_db_cheb] = utils.measure_inr(waveform_imd3_f_out_cheb, noise);
+    fprintf("Noise power: %.3f db\n", noisePower_db_cheb);
+    fprintf("Residual power: %.3f db\n", residualPower_db_cheb);
+    fprintf("Noise power - Residual power: %.3f db\n", noisePower_db_cheb - residualPower_db_cheb);
+end
 
 nmse_gmp  = utils.compute_NMSE(waveform_imd3_f_out_gmp, y_test);
 acepr_gmp = utils.compute_ACEPR(waveform_imd3_f_out_gmp, y_test, f_pass * 2e-6, 0, f_pass * 2e-6, fs * 1e-6);
-disp("gmp regressor")
-disp("NMSE:  " + num2str(nmse_gmp,  '%.2f') + " dB");
-disp("ACEPR: " + num2str(acepr_gmp, '%.2f') + " dB");
+fprintf("\ngmp regressor\n");
+disp("NMSE:  " + num2str(nmse_gmp,  '%.2f') + " db");
+disp("ACEPR: " + num2str(acepr_gmp, '%.2f') + " db");
+if ~isnan(noise)
+    [residual_inr_db_gmp, residualPower_db_gmp, noisePower_db_gmp] = utils.measure_inr(waveform_imd3_f_out_gmp, noise);
+    fprintf("Noise power: %.3f db\n", noisePower_db_gmp);
+    fprintf("Residual power: %.3f db\n", residualPower_db_gmp);
+    fprintf("Noise power - Residual power: %.3f db\n", noisePower_db_gmp - residualPower_db_gmp);
+end
 
 nmse_volterra  = utils.compute_NMSE(waveform_imd3_f_out_volterra, y_test);
 acepr_volterra = utils.compute_ACEPR(waveform_imd3_f_out_volterra, y_test, f_pass * 2e-6, 0, f_pass * 2e-6, fs * 1e-6);
-disp("volterra regressor")
-disp("NMSE:  " + num2str(nmse_volterra,  '%.2f') + " dB");
-disp("ACEPR: " + num2str(acepr_volterra, '%.2f') + " dB");
+fprintf("\nvolterra regressor\n");
+disp("NMSE:  " + num2str(nmse_volterra,  '%.2f') + " db");
+disp("ACEPR: " + num2str(acepr_volterra, '%.2f') + " db");
+if ~isnan(noise)
+    [residual_inr_db_volterra, residualPower_db_volterra, noisePower_db_volterra] = utils.measure_inr(waveform_imd3_f_out_volterra, noise);
+    fprintf("Noise power: %.3f db\n", noisePower_db_volterra);
+    fprintf("Residual power: %.3f db\n", residualPower_db_volterra);
+    fprintf("Noise power - Residual power: %.3f db\n", noisePower_db_volterra - residualPower_db_volterra);
+end
+
+fprintf("\n");
+
 %%
 % PSD plotting
 [psd_in, f]  = utils.compute_PSD(waveform_imd3, fs);
@@ -397,7 +430,7 @@ plot(f/1e6, pow2db(psd_waveform_2/max(abs(psd_waveform_2))), ...
 xlim([-fs/1e6/2  fs/1e6/2]);
 xlabel("f, MHz");
 ylim([-60 0]);
-ylabel("PSD, dBW");
+ylabel("PSD, dbW");
 
 grid on
 grid minor
@@ -419,7 +452,7 @@ if exist('history', 'var')
         Color = "black", LineStyle = "-", ...
         DisplayName = "GMP Model");
     plot(history_volterra.mse, ...
-        Color = "yellow", LineStyle = "-", ...
+        Color = "red", LineStyle = "-", ...
         DisplayName = "Volterra Model");
     xlabel("num epochs");
     ylabel("loss");

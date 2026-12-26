@@ -168,6 +168,7 @@ function data = load_data_from_file(filename)
             loaded.pa_output = RX.y(:);
             loaded.waveform_1 = RX.x1(:);
             loaded.waveform_2 = RX.x2(:);
+            loaded.noise = RX.noise(:);
 
         otherwise
             error("Unknown filename: %s", filename);
