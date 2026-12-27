@@ -60,11 +60,11 @@ max_params = 1000;
 % Model initialization
 % -------------------------------------------------------------
 
-cfg.M1 = 80;
-cfg.M2 = 80;
-cfg.K = 30;
+cfg.M1 = 30;
+cfg.M2 = 30;
+cfg.K = 5;
 
-cfg.initFilterNorm = 0.5;
+cfg.initFilterNorm = 0.05;
 cfg.initThetaStd = 1e-2;
 
 model = init_2d_wiener(cfg);
@@ -77,9 +77,11 @@ fprintf("Trainable parameters: %d\n", model.num_params);
 
 trainCfg.epochs = 100;
 trainCfg.batchSize = 64;
+trainCfg.iterationsH1 = 5;
+trainCfg.iterationsH2 = 5;
 
-trainCfg.muH = 1e-4;
-trainCfg.muTheta = 1e-2;
+trainCfg.muH = 1e-3;
+trainCfg.muTheta = 5e-1;
 
 cfg.beta1 = 0.9;
 cfg.beta2 = 0.999;
@@ -624,7 +626,8 @@ function [model, history] = train_2d_wiener( ...
     vTheta = zeros(size(model.theta));
 
     % Separate iteration counters
-    tH = 0;
+    tH1 = 0;
+    tH2 = 0;
     tTheta = 0;
 
     % -------------------------------------------------------------
@@ -652,45 +655,73 @@ function [model, history] = train_2d_wiener( ...
             B = numel(idx);
             target = dNorm(idx);
 
-            % =====================================================
-            % STEP 1: UPDATE FIR FILTERS
-            % =====================================================
 
-            [yhat, cache] = forward_2d_wiener(model, x1, x2, idx, true);
+            % =============================================================
+            % STEP 1: SEQUENTIAL FIR OPTIMIZATION
+            % =============================================================
 
-            e = target - yhat;
+            % Optimize h1 with fixed h2 and theta
 
-            % Wirtinger derivatives
-            q1 = -0.5 * (conj(e) .* cache.dy_du1c + e .* cache.dyc_du1c);
+            for iterH1 = 1:cfg.iterationsH1
 
-            q2 = -0.5 * (conj(e) .* cache.dy_du2c + e .* cache.dyc_du2c);
+                [yhat, cache] = forward_2d_wiener( ...
+                    model, x1, x2, idx, true);
 
-            % Gradients
-            gradH1 = cache.X1' * q1 / B;
-            gradH2 = cache.X2' * q2 / B;
+                e = target - yhat;
 
-            % Adam moments for FIR filters
-            tH = tH + 1;
+                q1 = -0.5 * ( ...
+                    conj(e) .* cache.dy_du1c + ...
+                    e .* cache.dyc_du1c);
 
-            mH1 = cfg.beta1 * mH1 + (1 - cfg.beta1) * gradH1;
+                gradH1 = cache.X1' * q1 / B;
 
-            mH2 = cfg.beta1 * mH2 + (1 - cfg.beta1) * gradH2;
+                % Adam update of h1
+                tH1 = tH1 + 1;
 
-            vH1 = cfg.beta2 * vH1 + (1 - cfg.beta2) * abs(gradH1).^2;
+                mH1 = cfg.beta1 * mH1 + ...
+                    (1 - cfg.beta1) * gradH1;
 
-            vH2 = cfg.beta2 * vH2 + (1 - cfg.beta2) * abs(gradH2).^2;
+                vH1 = cfg.beta2 * vH1 + ...
+                    (1 - cfg.beta2) * abs(gradH1).^2;
 
-            % Bias correction
-            mH1Hat = mH1 / (1 - cfg.beta1^tH);
-            mH2Hat = mH2 / (1 - cfg.beta1^tH);
+                mH1Hat = mH1 / (1 - cfg.beta1^tH1);
+                vH1Hat = vH1 / (1 - cfg.beta2^tH1);
 
-            vH1Hat = vH1 / (1 - cfg.beta2^tH);
-            vH2Hat = vH2 / (1 - cfg.beta2^tH);
+                model.h1 = model.h1 - cfg.muH * mH1Hat ./ (sqrt(vH1Hat) + cfg.epsilon);
 
-            % Simultaneous Adam update
-            model.h1 = model.h1 - cfg.muH * mH1Hat ./ (sqrt(vH1Hat) + cfg.epsilon);
+            end
 
-            model.h2 = model.h2 - cfg.muH * mH2Hat ./ (sqrt(vH2Hat) + cfg.epsilon);
+            % Optimize h2 with fixed updated h1 and theta
+
+            for iterH2 = 1:cfg.iterationsH2
+
+                [yhat, cache] = forward_2d_wiener( ...
+                    model, x1, x2, idx, true);
+
+                e = target - yhat;
+
+                q2 = -0.5 * ( ...
+                    conj(e) .* cache.dy_du2c + ...
+                    e .* cache.dyc_du2c);
+
+                gradH2 = cache.X2' * q2 / B;
+
+                % Adam update of h2
+                tH2 = tH2 + 1;
+
+                mH2 = cfg.beta1 * mH2 + ...
+                    (1 - cfg.beta1) * gradH2;
+
+                vH2 = cfg.beta2 * vH2 + ...
+                    (1 - cfg.beta2) * abs(gradH2).^2;
+
+                mH2Hat = mH2 / (1 - cfg.beta1^tH2);
+                vH2Hat = vH2 / (1 - cfg.beta2^tH2);
+
+                model.h2 = model.h2 - cfg.muH * ...
+                    mH2Hat ./ (sqrt(vH2Hat) + cfg.epsilon);
+
+            end
 
             % =====================================================
             % STEP 2: UPDATE NONLINEAR COEFFICIENTS
