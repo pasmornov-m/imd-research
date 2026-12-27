@@ -65,8 +65,7 @@ cfg.M2 = 50;
 cfg.K = 25;
 
 cfg.initFilterNorm = 0.5;
-% cfg.initThetaStd = 1e-2;
-cfg.initThetaStd = 1e-1;
+cfg.initThetaStd = 1e-2;
 
 model = init_2d_wiener(cfg);
 
@@ -80,10 +79,15 @@ trainCfg.epochs = 100;
 trainCfg.batchSize = 64;
 
 trainCfg.muH = 1e-4;
-trainCfg.muTheta = 1e-3;
+trainCfg.muTheta = 1e-2;
+
+cfg.beta1 = 0.9;
+cfg.beta2 = 0.999;
+cfg.epsilon = 1e-8;
 
 trainCfg.shuffle = true;
 trainCfg.normalizeRMS = true;
+cfg.verbose = true;
 
 %%
 
@@ -525,20 +529,28 @@ function [model, history] = train_2d_wiener( ...
     model, x1, x2, d, cfg)
 % TRAIN_2D_WIENER
 %
-% Alternating mini-batch SGD.
+% Alternating mini-batch Adam.
 %
-% Step 1: update h1 and h2 simultaneously.
-% Step 2: update theta using updated FIR filters.
+% Step 1: update h1 and h2 simultaneously using Adam.
+% Step 2: update theta using Adam and updated FIR filters.
 
     if nargin < 5 || isempty(cfg)
         cfg = struct();
     end
 
+    % -------------------------------------------------------------
+    % Configuration
+    % -------------------------------------------------------------
+
     cfg = set_default(cfg, 'epochs', 100);
     cfg = set_default(cfg, 'batchSize', 256);
 
-    cfg = set_default(cfg, 'muH', 1e-4);
+    cfg = set_default(cfg, 'muH', 1e-3);
     cfg = set_default(cfg, 'muTheta', 1e-3);
+
+    cfg = set_default(cfg, 'beta1', 0.9);
+    cfg = set_default(cfg, 'beta2', 0.999);
+    cfg = set_default(cfg, 'epsilon', 1e-8);
 
     cfg = set_default(cfg, 'shuffle', true);
     cfg = set_default(cfg, 'normalizeRMS', true);
@@ -546,6 +558,9 @@ function [model, history] = train_2d_wiener( ...
 
     assert(cfg.epochs >= 1 && cfg.batchSize >= 1);
     assert(cfg.muH > 0 && cfg.muTheta > 0);
+    assert(cfg.beta1 >= 0 && cfg.beta1 < 1);
+    assert(cfg.beta2 >= 0 && cfg.beta2 < 1);
+    assert(cfg.epsilon > 0);
 
     % -------------------------------------------------------------
     % Input preparation
@@ -593,12 +608,30 @@ function [model, history] = train_2d_wiener( ...
     dNorm = d / model.scaleY;
 
     % -------------------------------------------------------------
+    % Adam initialization
+    % -------------------------------------------------------------
+
+    K = model.K;
+
+    % First moments
+    mH1 = complex(zeros(size(model.h1)));
+    mH2 = complex(zeros(size(model.h2)));
+    mTheta = complex(zeros(size(model.theta)));
+
+    % Second moments (real-valued)
+    vH1 = zeros(size(model.h1));
+    vH2 = zeros(size(model.h2));
+    vTheta = zeros(size(model.theta));
+
+    % Separate iteration counters
+    tH = 0;
+    tTheta = 0;
+
+    % -------------------------------------------------------------
     % Training
     % -------------------------------------------------------------
 
     history.loss = zeros(cfg.epochs, 1);
-
-    K = model.K;
 
     for epoch = 1:cfg.epochs
 
@@ -617,45 +650,54 @@ function [model, history] = train_2d_wiener( ...
             idx = order(batchStart:batchEnd);
 
             B = numel(idx);
-
             target = dNorm(idx);
 
             % =====================================================
             % STEP 1: UPDATE FIR FILTERS
             % =====================================================
 
-            [yhat, cache] = forward_2d_wiener( ...
-                model, x1, x2, idx, true);
+            [yhat, cache] = forward_2d_wiener(model, x1, x2, idx, true);
 
             e = target - yhat;
 
-            % Wirtinger derivatives with respect to u1* and u2*
-            q1 = -0.5 * ( ...
-                conj(e) .* cache.dy_du1c + ...
-                e .* cache.dyc_du1c);
+            % Wirtinger derivatives
+            q1 = -0.5 * (conj(e) .* cache.dy_du1c + e .* cache.dyc_du1c);
 
-            q2 = -0.5 * ( ...
-                conj(e) .* cache.dy_du2c + ...
-                e .* cache.dyc_du2c);
+            q2 = -0.5 * (conj(e) .* cache.dy_du2c + e .* cache.dyc_du2c);
 
-            % Gradients with respect to FIR coefficients
+            % Gradients
             gradH1 = cache.X1' * q1 / B;
             gradH2 = cache.X2' * q2 / B;
 
-            % Simultaneous update
-            h1new = model.h1 - cfg.muH * gradH1;
-            h2new = model.h2 - cfg.muH * gradH2;
+            % Adam moments for FIR filters
+            tH = tH + 1;
 
-            model.h1 = h1new;
-            model.h2 = h2new;
+            mH1 = cfg.beta1 * mH1 + (1 - cfg.beta1) * gradH1;
+
+            mH2 = cfg.beta1 * mH2 + (1 - cfg.beta1) * gradH2;
+
+            vH1 = cfg.beta2 * vH1 + (1 - cfg.beta2) * abs(gradH1).^2;
+
+            vH2 = cfg.beta2 * vH2 + (1 - cfg.beta2) * abs(gradH2).^2;
+
+            % Bias correction
+            mH1Hat = mH1 / (1 - cfg.beta1^tH);
+            mH2Hat = mH2 / (1 - cfg.beta1^tH);
+
+            vH1Hat = vH1 / (1 - cfg.beta2^tH);
+            vH2Hat = vH2 / (1 - cfg.beta2^tH);
+
+            % Simultaneous Adam update
+            model.h1 = model.h1 - cfg.muH * mH1Hat ./ (sqrt(vH1Hat) + cfg.epsilon);
+
+            model.h2 = model.h2 - cfg.muH * mH2Hat ./ (sqrt(vH2Hat) + cfg.epsilon);
 
             % =====================================================
             % STEP 2: UPDATE NONLINEAR COEFFICIENTS
             % =====================================================
 
             % Recalculate output with updated FIR filters
-            [yhat, cache] = forward_2d_wiener( ...
-                model, x1, x2, idx, true);
+            [yhat, cache] = forward_2d_wiener(model, x1, x2, idx, true);
 
             e = target - yhat;
 
@@ -669,26 +711,37 @@ function [model, history] = train_2d_wiener( ...
 
                     j = j + 1;
 
-                    gradTheta(k+1, r+1) = ...
-                        -0.5 * sum( ...
-                            e .* conj(cache.Phi(:, j))) / B;
+                    gradTheta(k+1, r+1) = -0.5 * sum(e .* conj(cache.Phi(:, j))) / B;
 
                 end
             end
 
-            model.theta = model.theta - cfg.muTheta * gradTheta;
+            % Adam moments for theta
+            tTheta = tTheta + 1;
+
+            mTheta = cfg.beta1 * mTheta + (1 - cfg.beta1) * gradTheta;
+
+            vTheta = cfg.beta2 * vTheta + (1 - cfg.beta2) * abs(gradTheta).^2;
+
+            % Bias correction
+            mThetaHat = mTheta / (1 - cfg.beta1^tTheta);
+            vThetaHat = vTheta / (1 - cfg.beta2^tTheta);
+
+            % Adam update
+            model.theta = model.theta - cfg.muTheta * mThetaHat ./ (sqrt(vThetaHat) + cfg.epsilon);
+
+            % Keep only triangular coefficients
+            model.theta(triu(true(K), 1)) = 0;
 
             % =====================================================
             % LOSS AFTER BOTH UPDATES
             % =====================================================
 
-            yPost = forward_2d_wiener( ...
-                model, x1, x2, idx, false);
+            yPost = forward_2d_wiener(model, x1, x2, idx, false);
 
             ePost = target - yPost;
 
-            epochLoss = epochLoss + ...
-                0.5 * sum(abs(ePost).^2);
+            epochLoss = epochLoss + 0.5 * sum(abs(ePost).^2);
 
         end
 
