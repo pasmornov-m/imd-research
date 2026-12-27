@@ -36,7 +36,7 @@ function data = load_data_from_file(filename)
             data.stopband_attenuation = 80;
             data.use_shift_and_filter = true;
 
-            values = {"options", "pa_output", "waveform_1", "waveform_2"};
+            values = {"pa_output", "waveform_1", "waveform_2"};
             loaded = load(file_path, values{:});
 
         case "lna_lte_data_5_20"
@@ -50,7 +50,7 @@ function data = load_data_from_file(filename)
             data.stopband_attenuation = 80;
             data.use_shift_and_filter = true;
 
-            values = {"options", "pa_output", "waveform_1", "waveform_2"};
+            values = {"pa_output", "waveform_1", "waveform_2"};
             loaded = load(file_path, values{:});
 
         case "lna_lte_data_10_80_2level_m8"

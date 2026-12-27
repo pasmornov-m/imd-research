@@ -6,7 +6,7 @@ rng(42);
 
 t = tic;
 
-filename = "lna_lte_data_20_40";  % Dataset filename
+% filename = "lna_lte_data_20_40";  % Dataset filename
 % filename = "lna_lte_data_5_20";  % Dataset filename
 % filename = "lna_lte_data_10_80_2level_m8";  % Dataset filename
 % filename = "lna_lte_data_12_77_2level_m8";
@@ -17,7 +17,7 @@ filename = "lna_lte_data_20_40";  % Dataset filename
 % filename = "Info_RX_3";
 % filename = "Info_RX_4";
 % filename = "Info_RX_5";
-% filename = "Info_RX_6";
+filename = "Info_RX_6";
 
 
 data = utils.load_data_from_file(filename);
@@ -60,9 +60,9 @@ max_params = 1000;
 % Model initialization
 % -------------------------------------------------------------
 
-cfg.M1 = 50;
-cfg.M2 = 50;
-cfg.K = 25;
+cfg.M1 = 80;
+cfg.M2 = 80;
+cfg.K = 30;
 
 cfg.initFilterNorm = 0.5;
 cfg.initThetaStd = 1e-2;

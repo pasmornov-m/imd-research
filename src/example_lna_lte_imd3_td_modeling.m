@@ -22,8 +22,8 @@ filename = "Info_RX_6";
 % parameters estimation algorithm
 
 % algorithm_name = "ls";
-% algorithm_name = "lms";
-algorithm_name = "rls";
+algorithm_name = "lms";
+% algorithm_name = "rls";
 % algorithm_name = "blocklms";
 % algorithm_name = "adam";
 % algorithm_name = "gradient_descent";
@@ -56,8 +56,8 @@ opts.tol = 1e-10;
 lambda = 1e-5;
 
 % rls
-lambda_rls = 0.5;
-num_epochs_rls = 5;
+lambda_rls = 1;
+num_epochs_rls = 1;
 shuffle_rls = false;
 
 data = utils.load_data_from_file(filename);
@@ -347,12 +347,13 @@ assert(all([ ...
 [P_n_volterra, P_lna_volterra] = utils.restore_model_coefficients(theta_volterra, preproc_volterra, y_scale);
 
 waveform_imd3_f_out = (preproc_base.X_test_normalized * P_n) * y_scale;
-residual_base = y_test - waveform_imd3_f_out;
 waveform_imd3_f_out_cheb = (preproc_cheb.X_test_normalized * P_n_cheb) * y_scale;
-residual_cheb = y_test - waveform_imd3_f_out_cheb;
 waveform_imd3_f_out_gmp = (preproc_gmp.X_test_normalized * P_n_gmp) * y_scale;
-residual_gmp = y_test - waveform_imd3_f_out_gmp;
 waveform_imd3_f_out_volterra = (preproc_volterra.X_test_normalized * P_n_volterra) * y_scale;
+
+residual_base = y_test - waveform_imd3_f_out;
+residual_cheb = y_test - waveform_imd3_f_out_cheb;
+residual_gmp = y_test - waveform_imd3_f_out_gmp;
 residual_volterra = y_test - waveform_imd3_f_out_volterra;
 
 % Final metrics

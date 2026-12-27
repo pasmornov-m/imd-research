@@ -46,6 +46,11 @@ if isfield(data, "RX")
     RX = data.RX;
 end
 
+noise = nan;
+if isfield(data, "noise")
+    noise = data.noise;
+end
+
 %%
 
 max_params = 1000;
@@ -105,20 +110,26 @@ if use_shift_and_filter
 
     % FIR filter generation
     lpf = dsp.LowpassFilter(FilterType = 'FIR', ...
-                            PassbandFrequency = f_pass, ...
-                            StopbandFrequency = f_stop, ...
-                            SampleRate = fs, ...
-                            PassbandRipple = 0.1, ...
-                            StopbandAttenuation = stopband_attenuation);
+        PassbandFrequency = f_pass, ...
+        StopbandFrequency = f_stop, ...
+        SampleRate = fs, ...
+        PassbandRipple = 0.1, ...
+        StopbandAttenuation = stopband_attenuation);
     dt  = round(outputDelay(lpf) * fs);
 
     % filtering
-    waveform_imd3_f = lpf(waveform_imd3.');
-    waveform_imd3_f = waveform_imd3_f(dt + 1:end);
+    waveform_imd3_f_unaligned = lpf(waveform_imd3.');
+    waveform_imd3_f = waveform_imd3_f_unaligned(dt + 1:end);
 
 else
     waveform_imd3 = pa_output;
     waveform_imd3_f = pa_output;
+    waveform_imd3_f_unaligned = pa_output;
+end
+
+if ~isnan(noise)
+    [INR_IMD_dB, y_imd_power, noise_power] = utils.measure_inr(waveform_imd3_f_unaligned, noise);
+    fprintf("\nIMD3 band INR: %.3f dB\n", INR_IMD_dB);
 end
 
 
@@ -656,6 +667,8 @@ yTestTrue = y(testIdx).';
 
 %% 11. Calculate test metrics
 
+residual_signal = yTestTrue - yTestPred;
+
 metrics = calculateMetrics(yTestTrue, yTestPred);
 
 fprintf("\n========== TEST METRICS ==========\n");
@@ -665,6 +678,13 @@ fprintf("NMSE:        %.4f dB\n", metrics.NMSE_dB);
 % fprintf("Complex RMSE: %.6e\n", metrics.RMSE);
 % fprintf("Magnitude RMSE: %.6e\n", metrics.MagnitudeRMSE);
 % fprintf("Correlation: %.6f\n", metrics.Correlation);
+
+if ~isnan(noise)
+    [residual_inr_db, residualPower_db, noisePower_db] = utils.measure_inr(residual_signal, noise);
+    fprintf("Noise power: %.3f db\n", noisePower_db);
+    fprintf("Residual power: %.3f db\n", residualPower_db);
+    fprintf("Residual power - Noise power: %.3f db\n", residualPower_db - noisePower_db);
+end
 
 fprintf("==================================\n");
 
