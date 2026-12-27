@@ -57,11 +57,17 @@ end
 cfg.modelType = "mamba";
 
 % Mamba backbone
-cfg.mambaModelDim = 4;
-cfg.mambaStateDim = 3;
-cfg.mambaExpand = 2;
+% cfg.mambaModelDim = 4;
+% cfg.mambaStateDim = 3;
+% cfg.mambaExpand = 2;
+% cfg.mambaConvKernelSize = 2;
+% cfg.mambaNumBlocks = 2;
+
+cfg.mambaModelDim = 1;
+cfg.mambaStateDim = 1;
+cfg.mambaExpand = 1;
 cfg.mambaConvKernelSize = 2;
-cfg.mambaNumBlocks = 2;
+cfg.mambaNumBlocks = 1;
 
 % Output head:
 % "dynamicPolynomial" - Mamba predicts time-varying complex coefficients
@@ -78,12 +84,10 @@ cfg.sequenceLength = 512;
 % Mamba has recurrent state rather than a fixed receptive field.
 % The context is used to warm up the state; loss is calculated only after it.
 cfg.contextLength = 256;
-cfg.batchSize = 16;
-cfg.maxEpochs = 50;
+cfg.batchSize = 512;
+cfg.maxEpochs = 10;
 
 cfg.learnRate = 1e-3;
-% cfg.minLearnRate = 1e-5;
-% cfg.lrFactor = 0.5;
 cfg.lrPatience = 5;
 cfg.gradientThreshold = 1.0;
 
@@ -427,6 +431,8 @@ fprintf("\nStarting Mamba training...\n");
 
 for epoch = 1:cfg.maxEpochs
 
+    epoch_time = tic;
+
     epochLoss = zeros(numIterationsPerEpoch, 1);
 
     % Randomize target window positions within TRAIN only.
@@ -561,23 +567,6 @@ for epoch = 1:cfg.maxEpochs
         end
 
 
-        % ReduceLROnPlateau Scheduler
-
-        if valLoss < lrBestValLoss
-
-            % Significant improvement.
-            lrBestValLoss = valLoss;
-
-            epochsWithoutLrImprovement = 0;
-
-        else
-
-            % No validation improvement.
-            epochsWithoutLrImprovement = ...
-                epochsWithoutLrImprovement + 1;
-
-        end
-
         % Early stopping
 
         if epochsWithoutImprovement >= cfg.patience
@@ -602,23 +591,27 @@ for epoch = 1:cfg.maxEpochs
     % Save current learning rate.
     history.learnRate(epoch) = cfg.learnRate;
 
+    elapsed_epoch_time = toc(epoch_time);
+
     % Print training information.
     if ~isnan(history.valLoss(epoch))
 
         fprintf( ...
-            "Epoch %3d/%3d | Train loss: %.6e | Val loss: %.6e | LR: %.3e\n", ...
+            "Epoch %3d/%3d | Train loss: %.6e | Val loss: %.6e | LR: %.3e | time: %.3fs\n", ...
             epoch, cfg.maxEpochs, ...
             history.trainLoss(epoch), ...
             history.valLoss(epoch), ...
-            cfg.learnRate);
+            cfg.learnRate, ...
+            elapsed_epoch_time);
 
     else
 
         fprintf( ...
-            "Epoch %3d/%3d | Train loss: %.6e | LR: %.3e\n", ...
+            "Epoch %3d/%3d | Train loss: %.6e | LR: %.3e | time: %.3fs\n", ...
             epoch, cfg.maxEpochs, ...
             history.trainLoss(epoch), ...
-            cfg.learnRate);
+            cfg.learnRate, ...
+            elapsed_epoch_time);
 
     end
 

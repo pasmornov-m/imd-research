@@ -183,24 +183,14 @@ classdef MambaBlockLayer < nnet.layer.Layer & nnet.layer.Formattable
 
             % Causal depthwise convolution. Each hidden channel has its own
             % short FIR kernel; no future samples are accessed.
-            XConv = zeros(size(XStream), 'like', XStream);
-            zeroStream = zeros(size(XStream), 'like', XStream);
+            XConv = XStream .* reshape(convWeights(:,1), [dInner 1 1]);
 
-            for k = 1:kernelSize
-                if k > sequenceLength
-                    break;
-                end
+            if kernelSize >= 2 && sequenceLength >= 2
 
-                if k == 1
-                    shifted = XStream;
-                else
-                    shifted = cat(3, ...
-                        zeroStream(:, :, 1:k-1), ...
-                        XStream(:, :, 1:sequenceLength-k+1));
-                end
+                XConv(:,:,2:end) = XConv(:,:,2:end) + ...
+                    XStream(:,:,1:end-1) .* ...
+                    reshape(convWeights(:,2), [dInner 1 1]);
 
-                XConv = XConv + ...
-                    reshape(convWeights(:, k), [dInner 1 1]) .* shifted;
             end
 
             XConv = XConv + reshape(convBias, [dInner 1 1]);
