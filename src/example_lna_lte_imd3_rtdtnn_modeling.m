@@ -23,10 +23,9 @@
 % This is a MATLAB reference implementation, not a fused attention kernel.
 % -------------------------------------------------------------------------
 
-clear;
-clearvars;
-close all;
-clc;
+clear all
+clearvars
+close all
 
 rng(42);
 t = tic;
@@ -82,14 +81,15 @@ cfg.modelType = "rtdtnn";
 % Start with M=60 as a larger-memory experiment. For a strict comparison
 % with a specific TCN, set M = receptiveFieldTCN - 1. Also test M=5,
 % 16, 32 and 60 to study the effect of the available history.
-cfg.memoryDepth = 60;
+cfg.memoryDepth = 3;
 cfg.sequenceLength = cfg.memoryDepth + 1;
 
 % Transformer encoder
-cfg.transformerModelDim = 2;
+cfg.transformerModelDim = 6;
 cfg.transformerNumHeads = 2;
-cfg.transformerFFDim = 2;
+cfg.transformerFFDim = 6;
 cfg.transformerFCNeurons = 2;
+cfg.usePositionalEncoding = false;
 
 % The original paper uses a direct two-neuron output layer.
 % Use "direct" for the paper-faithful RTDTNN baseline.
@@ -112,23 +112,19 @@ cfg.valRatio = 0.15;
 cfg.testRatio = 0.15;
 
 % Training
-cfg.batchSize = 128;
+cfg.batchSize = 64;
 cfg.maxEpochs = 10;
-cfg.learnRate = 1e-3;
+cfg.learnRate = 1e-2;
 cfg.gradientThreshold = 1.0;
 cfg.validationFrequency = 1;
 cfg.patience = 15;
-
-% Reduce LR after this many epochs without validation improvement.
-cfg.lrPatience = 10;
-cfg.lrFactor = 0.5;
-cfg.minLearnRate = 1e-6;
 
 cfg.useGPU = canUseGPU;
 
 % Data region
 N = 1e5;
 idx_data = 1:N;
+
 assert(N <= numel(waveform_1) && N <= numel(waveform_2), ...
     "N exceeds the available input signal length.");
 assert(N <= numel(pa_output), ...
@@ -434,16 +430,6 @@ for epoch = 1:cfg.maxEpochs
             epochsWithoutLrImprovement = epochsWithoutLrImprovement + 1;
         end
 
-        if epochsWithoutLrImprovement >= cfg.lrPatience
-            newLearnRate = max(cfg.minLearnRate, ...
-                cfg.learnRate * cfg.lrFactor);
-            if newLearnRate < cfg.learnRate
-                cfg.learnRate = newLearnRate;
-                fprintf("Learning rate reduced to %.3e\n", cfg.learnRate);
-            end
-            epochsWithoutLrImprovement = 0;
-        end
-
         stopTraining = epochsWithoutImprovement >= cfg.patience;
     else
         valLoss = nan;
@@ -637,7 +623,8 @@ function net = createRTDTNNSequenceModel(numInputFeatures, basisStartChannel, cf
         cfg.transformerNumHeads, ...
         cfg.memoryDepth + 1, ...
         cfg.transformerFFDim, ...
-        "rtdtnn_encoder");
+        "rtdtnn_encoder", ...
+        cfg.usePositionalEncoding);
 
     outputHead = models.RTDTNNOutputHeadLayer( ...
         cfg.transformerModelDim, ...

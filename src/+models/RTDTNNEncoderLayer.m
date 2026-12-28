@@ -24,6 +24,7 @@ classdef RTDTNNEncoderLayer < nnet.layer.Layer & nnet.layer.Formattable
         FeedForwardDim
         Epsilon = 1e-5
         PositionalEncoding
+        UsePositionalEncoding = true
     end
 
     properties (Learnable)
@@ -53,7 +54,7 @@ classdef RTDTNNEncoderLayer < nnet.layer.Layer & nnet.layer.Formattable
     methods
         function layer = RTDTNNEncoderLayer( ...
                 inputDim, modelDim, numHeads, sequenceLength, ...
-                feedForwardDim, name)
+                feedForwardDim, name, usePositionalEncoding)
 
             layer.Name = char(name);
             layer.Description = "RTDTNN embedding, multi-head attention and convolutional FFN";
@@ -75,6 +76,12 @@ classdef RTDTNNEncoderLayer < nnet.layer.Layer & nnet.layer.Formattable
             F = inputDim;
             T = sequenceLength;
             FF = feedForwardDim;
+
+            if nargin < 7 || isempty(usePositionalEncoding)
+                usePositionalEncoding = true;
+            end
+
+            layer.UsePositionalEncoding = logical(usePositionalEncoding);
 
             % Input embedding.
             layer.WEmbedding = models.RTDTNNEncoderLayer.initGlorot(D, F);
@@ -105,7 +112,12 @@ classdef RTDTNNEncoderLayer < nnet.layer.Layer & nnet.layer.Formattable
             layer.WFFN2 = models.RTDTNNEncoderLayer.initGlorot(T, FF);
             layer.BFFN2 = zeros(T, 1, "single");
 
-            layer.PositionalEncoding = models.RTDTNNEncoderLayer.makeSinusoidalEncoding(D, T);
+            if layer.UsePositionalEncoding
+                layer.PositionalEncoding = models.RTDTNNEncoderLayer.makeSinusoidalEncoding(D, T);
+            else
+                layer.PositionalEncoding = [];
+            end
+
         end
 
         function Z = predict(layer, X)
@@ -134,15 +146,16 @@ classdef RTDTNNEncoderLayer < nnet.layer.Layer & nnet.layer.Formattable
                 layer.SequenceLength, T);
 
             % ---------------------------------------------------------
-            % Input embedding + sinusoidal positional encoding
+            % Input embedding + optional positional encoding
             % ---------------------------------------------------------
             Xp = pagemtimes(layer.WEmbedding, Xraw) + ...
                 reshape(layer.BEmbedding, [D, 1, 1]);
 
-            % Cast fixed positional encoding to the same device/type as X.
-            referenceData = extractdata(Xraw);
-            PE = cast(layer.PositionalEncoding, "like", referenceData);
-            Xp = Xp + reshape(PE, [D, 1, T]);
+            if layer.UsePositionalEncoding
+                referenceData = extractdata(Xraw);
+                PE = cast(layer.PositionalEncoding, "like", referenceData);
+                Xp = Xp + reshape(PE, [D, 1, T]);
+            end
 
             % ---------------------------------------------------------
             % Multi-head self-attention
